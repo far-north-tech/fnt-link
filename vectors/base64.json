@@ -1,0 +1,108 @@
+[
+  {
+    "id": "one-byte",
+    "body": "AA==",
+    "valid": true,
+    "decoded": "00"
+  },
+  {
+    "id": "two-bytes",
+    "body": "AAA=",
+    "valid": true,
+    "decoded": "0000"
+  },
+  {
+    "id": "three-bytes",
+    "body": "AAAA",
+    "valid": true,
+    "decoded": "000000"
+  },
+  {
+    "id": "all-ones",
+    "body": "////",
+    "valid": true,
+    "decoded": "ffffff"
+  },
+  {
+    "id": "plus-slash",
+    "body": "+/+/",
+    "valid": true,
+    "decoded": "fbffbf"
+  },
+  {
+    "id": "identify-request",
+    "body": "AQEBAAAAAADmB6PE",
+    "valid": true,
+    "decoded": "0101010000000000e607a3c4"
+  },
+  {
+    "id": "empty",
+    "body": "",
+    "valid": false
+  },
+  {
+    "id": "one-char",
+    "body": "A",
+    "valid": false
+  },
+  {
+    "id": "two-chars",
+    "body": "AA",
+    "valid": false
+  },
+  {
+    "id": "three-chars",
+    "body": "AAA",
+    "valid": false
+  },
+  {
+    "id": "five-chars",
+    "body": "AAAAA",
+    "valid": false
+  },
+  {
+    "id": "pad-bits-one-byte",
+    "body": "AB==",
+    "valid": false
+  },
+  {
+    "id": "pad-bits-two-bytes",
+    "body": "AAB=",
+    "valid": false
+  },
+  {
+    "id": "three-pads",
+    "body": "A===",
+    "valid": false
+  },
+  {
+    "id": "four-pads",
+    "body": "====",
+    "valid": false
+  },
+  {
+    "id": "pad-first",
+    "body": "=AAA",
+    "valid": false
+  },
+  {
+    "id": "pad-inside",
+    "body": "AA=A",
+    "valid": false
+  },
+  {
+    "id": "pad-group-then-more",
+    "body": "AA==AAAA",
+    "valid": false
+  },
+  {
+    "id": "pad-group-twice",
+    "body": "AA==AA==",
+    "valid": false
+  },
+  {
+    "id": "pad-mid-group",
+    "body": "AAAA====",
+    "valid": false
+  }
+]
