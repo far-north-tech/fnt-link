@@ -69,14 +69,15 @@ Each case has an id and the section of the specification it tests. Both librarie
 - No OS, HAL, `malloc` or standard I/O. Only `<stdint.h>`, `<stddef.h>`, `<stdbool.h>`, `<string.h>`.
 - All state lives in one struct the project allocates. Buffer sizes are compile-time options.
 - Not reentrant: the project calls it from one task. Bytes received in an interrupt are queued by the project.
-- Target size: under 6 KB of code (SHA-256 included) and about 2 × `max_packet` + 256 bytes of RAM at the default
-  options, measured in CI for Cortex-M0+ and Cortex-M7 with `-Os`.
+- Target size: under 6 KB of code (SHA-256 included). Measured at 0.1.0 with `-Os`: 5.9 KB on Cortex-M7 and 6.3 KB
+  on Cortex-M0+, the optional transmit mixer's 0.6 KB included, and 2.3 KB of RAM at `FNT_LINK_MAX_PACKET` 512.
+  CI reports both on every build.
 
 ### 4.2 Modules
 
 | File | Contents |
 | :--- | :--- |
-| `crc32.c` | Table-driven CRC-32/ISO-HDLC, with an option for a 16-entry table to save flash |
+| `crc32.c` | CRC-32/ISO-HDLC with a 16-entry table (64 bytes), fast enough for packets of at most 1 KB |
 | `base64.c` | Strict encoder and decoder (§4.4), one pass, no padding tricks |
 | `sha256.c` | FIPS 180-4 SHA-256, incremental. A project MAY replace it with a hardware accelerator through `FNT_LINK_SHA256_EXTERNAL` |
 | `frame.c` | The receive state machine of §4.3, byte by byte, and the frame encoder |
@@ -216,7 +217,7 @@ implementations agree beyond what the vectors cover. CI builds the simulator fir
 | `fuzz` | Clang libFuzzer, 60 s per target |
 | `ts` | `npm ci`, type check, Prettier, Vitest |
 | `interop` | Build `fnt_link_sim`, run the interoperability suite |
-| `version` | A pull request that changes `spec/protocol.md`, `c/` or `ts/` bumps that part's version and adds its changelog section |
+| `version` | A pull request that changes `spec/protocol.md`, the C library's interface or sources, or the TS package's sources bumps that part's version and adds its changelog section. A version that has not been released (no tag) may still be amended (`.github/scripts/versions.sh`) |
 
 On merge to `main`, a workflow tags each part whose version changed: `protocol-v…`, `c-v…`, `ts-v…`. Publishing the TS
 package to npm waits on [#1](https://github.com/far-north-tech/fnt-link/issues/1) (npm account). Until then
@@ -235,5 +236,6 @@ consumers can use the packed tarball attached to the release.
 | 7 | Interoperability suite, size report, first tags | 0.5 |
 | | **Total** | **7.5** |
 
-Each step is one pull request. The specification may change while steps 3 to 7 find problems. Each change is a new
-0.x version with its changelog section, made in the same pull request as the code that needs it.
+The first version was built on one branch, one commit per step. Later changes are one pull request each. The
+specification may change while implementations find problems: each change is a new 0.x version with its changelog
+section, made in the same pull request as the code that needs it.

@@ -6,12 +6,12 @@ firmware, reset it, send it into its ROM bootloader, and transfer a firmware ima
 
 | Path | What | State |
 | :--- | :--- | :--- |
-| [`spec/protocol.md`](spec/protocol.md) | The protocol specification (version in [`spec/VERSION`](spec/VERSION)) | Draft 0.1.0 |
+| [`spec/protocol.md`](spec/protocol.md) | The protocol specification (version in [`spec/VERSION`](spec/VERSION)) | 0.1.0 (initial development) |
 | [`spec/CHANGELOG.md`](spec/CHANGELOG.md) | Changes to the protocol, by version | |
 | [`docs/implementation_plan.md`](docs/implementation_plan.md) | Plan for the C and TypeScript implementations | |
-| `c/` | Portable C device library: no OS, HAL or dynamic memory | Planned |
-| `ts/` | TypeScript host library, with a Web Serial transport | Planned |
-| `vectors/` | Byte-level test vectors shared by both implementations | Planned |
+| [`c/`](c) | Portable C device library: no OS, HAL or dynamic memory; transmit mixer, simulator, fuzz targets | 0.1.0 |
+| [`ts/`](ts) | TypeScript host library, with Web Serial helpers (`@far-north-tech/fnt-link`) | 0.1.0 |
+| [`vectors/`](vectors) | Byte-level test vectors shared by both implementations, and their generator | |
 
 ## License
 
