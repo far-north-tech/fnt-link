@@ -219,6 +219,10 @@ def frame_vectors():
         ("host-max", "4.3", MAX_PACKET, frame(big)),
         ("host-over-max", "4.3", MAX_PACKET, frame(big + b"\x00\x00\x00") + b"next\n"),
         ("binary-text", "4.3", 64, bytes([0x00, 0xFF, 0x7E, 0x0D, 0x0A, 0x01])),
+        ("skip-then-marker", "4.3", 64, MARKER + body[:4] + b"!junk" + frame(ident)),
+        ("tilde-in-body", "4.3", 64, MARKER + body[:4] + b"~" + body[4:] + b"\nnext\n"),
+        ("brace-in-body", "4.3", 64, MARKER + body[:4] + b"{" + body[4:] + b"\nnext\n"),
+        ("long-text", "4.3", 64, (b"0123456789abcdef" * 13) + b"\r\n" + frame(ident) + b"z" * 70),
     ]
     out = []
     for name, section, limit, data in cases:

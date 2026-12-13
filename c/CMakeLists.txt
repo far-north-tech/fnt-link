@@ -10,6 +10,27 @@ set(FNT_LINK_MAX_WRITE_SIZE 256 CACHE STRING "Largest storage write block")
 set(FNT_LINK_MAX_UPDATE_HEADER 64 CACHE STRING "Largest update_header")
 option(FNT_LINK_SHA256_EXTERNAL "Supply fnt_link_sha256_* yourself (for example with a hardware accelerator)" OFF)
 
+# Host tests, the simulator and fuzz targets: built when this is the top-level project. Their options come before the
+# library, so that it is built with the same sanitizers and instrumentation.
+if(PROJECT_IS_TOP_LEVEL)
+    option(FNT_LINK_WERROR "Treat warnings as errors" ON)
+    option(FNT_LINK_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" ON)
+    option(FNT_LINK_COVERAGE "Build with coverage instrumentation" OFF)
+    option(FNT_LINK_FUZZ "Build the libFuzzer targets (Clang)" OFF)
+
+    if(FNT_LINK_SANITIZE)
+        add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address,undefined)
+    endif()
+    if(FNT_LINK_FUZZ)
+        add_compile_options(-fsanitize=fuzzer-no-link)
+    endif()
+    if(FNT_LINK_COVERAGE)
+        add_compile_options(--coverage -O0)
+        add_link_options(--coverage)
+    endif()
+endif()
+
 add_library(fnt_link STATIC
     src/crc32.c
     src/sha256.c
@@ -29,26 +50,11 @@ target_compile_definitions(fnt_link PUBLIC
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(fnt_link PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wcast-qual)
 endif()
+if(PROJECT_IS_TOP_LEVEL AND FNT_LINK_WERROR)
+    target_compile_options(fnt_link PRIVATE -Werror)
+endif()
 
-# Host tests, the simulator and fuzz targets: built when this is the top-level project
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    option(FNT_LINK_WERROR "Treat warnings as errors" ON)
-    option(FNT_LINK_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" ON)
-    option(FNT_LINK_COVERAGE "Build with coverage instrumentation" OFF)
-    option(FNT_LINK_FUZZ "Build the libFuzzer targets (Clang)" OFF)
-
-    if(FNT_LINK_WERROR)
-        target_compile_options(fnt_link PRIVATE -Werror)
-    endif()
-    if(FNT_LINK_SANITIZE)
-        add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
-        add_link_options(-fsanitize=address,undefined)
-    endif()
-    if(FNT_LINK_COVERAGE)
-        add_compile_options(--coverage -O0)
-        add_link_options(--coverage)
-    endif()
-
+if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
     add_subdirectory(tests)
     add_subdirectory(sim)

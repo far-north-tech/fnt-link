@@ -140,6 +140,32 @@ static void test_packets(void) {
     CHECK(fnt_link_packet_build(out, sizeof(out), 1, 1, 1, 0, payload, 1012) == 1024);
     CHECK(fnt_link_packet_build(out, sizeof(out), 1, 1, 1, 0, payload, 1013) == 0);
     CHECK(fnt_link_packet_build(out, 20, 1, 1, 1, 0, payload, 9) == 0);
+    /* Over MAX_PACKET even when the receiver's limit is larger */
+    fnt_link_packet_t p;
+    size_t n = fnt_link_packet_build(out, sizeof(out), 1, 1, 1, 0, payload, 1012);
+    CHECK(fnt_link_packet_check(out, n, 2000, 1, &p));
+    out[6] = (uint8_t)(1013 & 0xFF);
+    out[7] = (uint8_t)(1013 >> 8);
+    CHECK(!fnt_link_packet_check(out, 1025, 2000, 1, &p));
+}
+
+static void ignore_packet(void *ctx, const uint8_t *p, size_t n) {
+    (void)p;
+    (void)n;
+    ++*(int *)ctx;
+}
+
+static void test_frame_init(void) {
+    test_case = "frame-init";
+    fnt_link_frame_rx_t rx;
+    int packets = 0;
+    CHECK(!fnt_link_frame_rx_init(&rx, buffer, sizeof(buffer), 0, NULL, ignore_packet, &packets));
+    CHECK(!fnt_link_frame_rx_init(&rx, buffer, FNT_LINK_DECODE_SIZE(64) - 1, 64, NULL, ignore_packet, &packets));
+    CHECK(!fnt_link_frame_rx_init(&rx, buffer, sizeof(buffer), 64, NULL, NULL, &packets));
+    /* Without a text callback, text is dropped and frames still arrive */
+    CHECK(fnt_link_frame_rx_init(&rx, buffer, sizeof(buffer), 64, NULL, ignore_packet, &packets));
+    fnt_link_frame_rx_push(&rx, (const uint8_t *)"text\n\x02~AQEBAAAAAADmB6PE\n", 24);
+    CHECK(packets == 1);
 }
 
 int main(void) {
@@ -149,5 +175,6 @@ int main(void) {
     test_frames();
     test_encode_round_trip();
     test_packets();
+    test_frame_init();
     return test_result("test_vectors");
 }

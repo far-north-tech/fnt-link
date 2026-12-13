@@ -27,7 +27,10 @@ static void transmit(void *ctx, const uint8_t *frame, size_t length) {
     if (r->output != NULL) r->output(r, frame, length);
 }
 
-static uint32_t now_ms(void *ctx) { return ((reference_t *)ctx)->now; }
+static uint32_t now_ms(void *ctx) {
+    reference_t *r = ctx;
+    return r->clock != NULL ? r->clock(r) : r->now;
+}
 
 static void identify(void *ctx, fnt_link_identify_writer_t *writer) {
     (void)ctx;
@@ -39,8 +42,17 @@ static bool busy(void *ctx, uint8_t command) {
     return ((reference_t *)ctx)->busy;
 }
 
-static void reset(void *ctx) { ((reference_t *)ctx)->resets++; }
-static void enter_bootloader(void *ctx) { ((reference_t *)ctx)->bootloaders++; }
+static void reset(void *ctx) {
+    reference_t *r = ctx;
+    r->resets++;
+    if (r->on_action != NULL) r->on_action(r, 'r');
+}
+
+static void enter_bootloader(void *ctx) {
+    reference_t *r = ctx;
+    r->bootloaders++;
+    if (r->on_action != NULL) r->on_action(r, 'b');
+}
 
 /* 0x80: echo */
 static fnt_link_status_t command(void *ctx, uint8_t cmd, const uint8_t *payload, size_t length, uint8_t *response,
@@ -67,7 +79,11 @@ static fnt_link_status_t begin(void *ctx, uint32_t size, const uint8_t *prefix, 
     if (r->fail_erase) return FNT_LINK_STORAGE_ERROR;
     for (uint32_t left = r->erase_ms; left > 0;) {
         uint32_t step = left < 500u ? left : 500u;
-        r->now += step;
+        if (r->sleep != NULL) {
+            r->sleep(r, step);
+        } else {
+            r->now += step;
+        }
         left -= step;
         fnt_link_pending(&r->device);
     }

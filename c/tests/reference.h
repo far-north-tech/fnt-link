@@ -11,6 +11,7 @@
 
 #define REFERENCE_MAGIC 0x5Au            /* prefix[0] */
 #define REFERENCE_RUNNING_VERSION 1u     /* prefix[1] must be above it */
+#define REFERENCE_CAPACITY_FUZZ 512u     /* the fuzz target's storage */
 
 typedef struct reference reference_t;
 typedef void (*reference_output_fn)(reference_t *r, const uint8_t *frame, size_t length);
@@ -36,6 +37,12 @@ struct reference {
     unsigned bootloaders;
     reference_output_fn output;  /* each transmitted frame */
     void *user;
+    /* Optional real time (the simulator): a clock, and a sleep for the slow erase. Without them, `now` is the clock
+       and the erase advances it. */
+    uint32_t (*clock)(reference_t *r);
+    void (*sleep)(reference_t *r, uint32_t ms);
+    /* Optional: called for RESET and ENTER_BOOTLOADER after the counters change */
+    void (*on_action)(reference_t *r, char action);
 };
 
 /* The configuration of vectors/reference.json */
