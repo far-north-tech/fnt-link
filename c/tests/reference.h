@@ -27,7 +27,7 @@ struct reference {
     bool fail_write;
     bool fail_erase;
     bool fail_read;
-    uint32_t erase_ms;           /* the erase takes this long, in steps of up to 500 ms, calling fnt_link_pending */
+    uint32_t erase_ms;           /* the erase takes this long, calling fnt_link_pending every timeout_ms / 2 */
     /* Storage */
     uint8_t *storage;
     size_t storage_size;
