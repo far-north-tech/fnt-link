@@ -191,21 +191,32 @@ static bool supports(const fnt_link_device_t *d, uint8_t command) {
     return false;
 }
 
+/* The "commands" entry, written straight into the response: "01,02,...", at most 255 characters */
+static bool add_commands(const fnt_link_device_t *d, fnt_link_identify_writer_t *w) {
+    static const char key[] = "commands";
+    const size_t kn = sizeof(key) - 1;
+    if (w->capacity - w->length < 2 + kn) return false;
+    uint8_t *entry = w->buffer + w->length;
+    entry[0] = (uint8_t)kn;
+    memcpy(entry + 1, key, kn);
+    size_t at = w->length + 2 + kn, n = 0;
+    for (unsigned code = 1; code <= 0xFFu; code++) {
+        if (!supports(d, (uint8_t)code)) continue;
+        size_t add = n > 0 ? 3u : 2u;
+        if (n + add > 255 || w->capacity - at < n + add) return false;
+        if (n > 0) w->buffer[at + n++] = ',';
+        w->buffer[at + n++] = (uint8_t)"0123456789abcdef"[code >> 4];
+        w->buffer[at + n++] = (uint8_t)"0123456789abcdef"[code & 15u];
+    }
+    entry[1 + kn] = (uint8_t)n;
+    w->length = at + n;
+    return true;
+}
+
 /* The standard keys. Returns false if they don't fit. */
 static bool identify_standard(const fnt_link_device_t *d, fnt_link_identify_writer_t *w) {
     const fnt_link_config_t *c = d->config;
     char number[11];
-    /* "01,...": at most 256 codes of 3 characters */
-    char commands[3 * 9 + 3 * 128 + 1];
-    size_t n = 0;
-    for (unsigned code = 1; code <= 0xFFu; code++) {
-        if (!supports(d, (uint8_t)code)) continue;
-        if (n + 3 >= sizeof(commands)) return false;
-        if (n > 0) commands[n++] = ',';
-        commands[n++] = "0123456789abcdef"[code >> 4];
-        commands[n++] = "0123456789abcdef"[code & 15u];
-    }
-    commands[n] = '\0';
 
     if (!add_entry(w, "protocol", FNT_LINK_PROTOCOL_VERSION) || !add_entry(w, "project", c->project)) return false;
     if (c->variant != NULL && !add_entry(w, "variant", c->variant)) return false;
@@ -215,7 +226,7 @@ static bool identify_standard(const fnt_link_device_t *d, fnt_link_identify_writ
     if (!add_entry(w, "max_packet", number)) return false;
     decimal(number, c->timeout_ms);
     if (!add_entry(w, "timeout_ms", number)) return false;
-    if (!add_entry(w, "commands", commands)) return false;
+    if (!add_commands(d, w)) return false;
     if (d->callbacks->update != NULL) {
         decimal(number, c->update_capacity);
         if (!add_entry(w, "update_capacity", number)) return false;
