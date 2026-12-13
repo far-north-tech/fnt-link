@@ -1,0 +1,184 @@
+# Checks the specification's vectors and versions, the C library (GCC and Clang, sanitizers, fuzzing, Arm size) and
+# the TypeScript package (format, types, tests against the C simulator), on pull requests and pushes to main. Pull
+# requests that change a part must bump its version (.github/scripts/versions.sh); each new version on main is tagged
+# and released.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  spec:
+    name: Vectors and versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Vectors are up to date
+        run: python3 vectors/generate.py --check
+      - name: Versions agree
+        run: .github/scripts/versions.sh consistency
+
+  version:
+    name: Versions bumped
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: .github/scripts/versions.sh bumped "origin/$GITHUB_BASE_REF"
+
+  c:
+    name: C library (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - run: cmake -S c -B c/build -G Ninja -DCMAKE_C_COMPILER=${{ matrix.compiler }}
+      - run: cmake --build c/build
+      - run: ctest --test-dir c/build --output-on-failure
+
+  c-coverage:
+    name: C branch coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - run: cmake -S c -B c/build -G Ninja -DFNT_LINK_COVERAGE=ON -DFNT_LINK_SANITIZE=OFF
+      - run: cmake --build c/build && ctest --test-dir c/build
+      - name: Report
+        working-directory: c/build/CMakeFiles/fnt_link.dir/src
+        run: |
+          {
+            echo "| File | Lines | Branches taken |"
+            echo "| :--- | ---: | ---: |"
+            for f in frame packet device mux crc32 sha256; do
+              report=$(gcov -b -o . "$f.c.gcda" | grep -A3 "File '.*src/$f.c'")
+              lines=$(sed -n 's/^Lines executed:\([0-9.]*%\).*/\1/p' <<< "$report")
+              branches=$(sed -n 's/^Taken at least once:\([0-9.]*%\).*/\1/p' <<< "$report")
+              echo "| $f.c | $lines | ${branches:--} |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  c-size:
+    name: C size on Cortex-M
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi
+      - name: Build and report
+        run: |
+          {
+            echo "| CPU | Code (bytes) | Of which the mixer |"
+            echo "| :--- | ---: | ---: |"
+            for cpu in cortex-m0plus cortex-m7; do
+              mkdir -p "out/$cpu"
+              for f in c/src/*.c; do
+                arm-none-eabi-gcc -mcpu=$cpu -mthumb -Os -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Werror \
+                  -ffunction-sections -fdata-sections -Ic/include -c "$f" -o "out/$cpu/$(basename "$f" .c).o"
+              done
+              total=$(arm-none-eabi-size -t out/$cpu/*.o | tail -1 | awk '{print $1}')
+              mux=$(arm-none-eabi-size out/$cpu/mux.o | tail -1 | awk '{print $1}')
+              echo "| $cpu | $total | $mux |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  fuzz:
+    name: Fuzzing (60 s per target)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - run: >
+          cmake -S c -B c/build -G Ninja -DCMAKE_C_COMPILER=clang -DFNT_LINK_FUZZ=ON
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - run: cmake --build c/build
+      - run: |
+          for target in fuzz_frame fuzz_device; do
+            mkdir -p "corpus/$target"
+            "c/build/fuzz/$target" -max_total_time=60 -max_len=4096 "corpus/$target"
+          done
+
+  ts:
+    name: TypeScript package
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ts
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ts/package-lock.json
+      - name: Build the simulator for the interoperability tests
+        working-directory: .
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+          cmake -S c -B c/build -G Ninja && cmake --build c/build --target fnt_link_sim
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm pack
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ts-package
+          path: ts/*.tgz
+
+  # Tags each part's version that lands on main (protocol-v…, c-v…, ts-v…) once every check passes, and publishes a
+  # GitHub release with its changelog section. The TypeScript release carries the packed package until it is published
+  # to npm (#1). Steps that already happened are skipped.
+  release:
+    name: Tag and release new versions
+    if: github.event_name == 'push'
+    needs: [spec, c, c-coverage, c-size, fuzz, ts]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ts-package
+          path: package
+      - name: Tag and release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for part in protocol c ts; do
+            version=$(.github/scripts/versions.sh current $part)
+            tag="$part-v$version"
+            case $part in
+              protocol) changelog=spec/CHANGELOG.md; title="Protocol $version" ;;
+              c) changelog=c/CHANGELOG.md; title="C library $version" ;;
+              ts) changelog=ts/CHANGELOG.md; title="TypeScript package $version" ;;
+            esac
+            if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+              git tag -a "$tag" -m "$title"
+              git push origin "$tag"
+            fi
+            if ! gh release view "$tag" > /dev/null 2>&1; then
+              .github/scripts/changelog-section.sh "$changelog" "$version" > "$RUNNER_TEMP/notes.md"
+              assets=()
+              if [[ $part == ts ]]; then assets=(package/*.tgz); fi
+              gh release create "$tag" --verify-tag --title "$title" --notes-file "$RUNNER_TEMP/notes.md" \
+                "${assets[@]}"
+            fi
+          done
