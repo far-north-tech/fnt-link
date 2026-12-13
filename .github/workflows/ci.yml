@@ -26,6 +26,8 @@ jobs:
         run: python3 vectors/generate.py --check
       - name: Versions agree
         run: .github/scripts/versions.sh consistency
+      - name: Markdown links
+        run: python3 .github/scripts/check_links.py
 
   version:
     name: Versions bumped
@@ -97,7 +99,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   fuzz:
-    name: Fuzzing (60 s per target)
+    name: Fuzzing (60 s per target, seeded from the vectors)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -106,10 +108,11 @@ jobs:
           cmake -S c -B c/build -G Ninja -DCMAKE_C_COMPILER=clang -DFNT_LINK_FUZZ=ON
           -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - run: cmake --build c/build
+      - run: python3 c/fuzz/seeds.py seeds
       - run: |
           for target in fuzz_frame fuzz_device; do
             mkdir -p "corpus/$target"
-            "c/build/fuzz/$target" -max_total_time=60 -max_len=4096 "corpus/$target"
+            "c/build/fuzz/$target" -max_total_time=60 -max_len=4096 "corpus/$target" "seeds/$target"
           done
 
   ts:
@@ -125,20 +128,34 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: ts/package-lock.json
-      - name: Build the simulator for the interoperability tests
-        working-directory: .
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-          cmake -S c -B c/build -G Ninja && cmake --build c/build --target fnt_link_sim
       - run: npm ci
       - run: npm run format:check
       - run: npm run typecheck
-      - run: npm test
+      - run: npm test # the interoperability tests are skipped here: they have their own job
       - run: npm pack
       - uses: actions/upload-artifact@v7
         with:
           name: ts-package
           path: ts/*.tgz
+
+  interop:
+    name: Interoperability (TypeScript client, C simulator)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ts/package-lock.json
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - run: cmake -S c -B c/build -G Ninja && cmake --build c/build --target fnt_link_sim
+      - run: npm ci
+        working-directory: ts
+      - run: npx vitest run test/interop.test.ts
+        working-directory: ts
+        env:
+          FNT_LINK_REQUIRE_SIM: "1"
 
   # Tags each part's version that lands on main (protocol-v…, c-v…, ts-v…) once every check passes, and publishes a
   # GitHub release with its changelog section. The TypeScript release carries the packed package until it is published
@@ -146,7 +163,7 @@ jobs:
   release:
     name: Tag and release new versions
     if: github.event_name == 'push'
-    needs: [spec, c, c-coverage, c-size, fuzz, ts]
+    needs: [spec, c, c-coverage, c-size, fuzz, ts, interop]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -11,6 +11,11 @@ import { WebSerialLink, findDevices } from "../src/web-serial.js";
 const SIM =
   process.env.FNT_LINK_SIM ?? fileURLToPath(new URL("../../c/build/sim/fnt_link_sim", import.meta.url));
 
+// CI's interoperability job sets FNT_LINK_REQUIRE_SIM, so a missing simulator fails instead of skipping the tests
+if (process.env.FNT_LINK_REQUIRE_SIM === "1" && !existsSync(SIM)) {
+  throw new Error(`the simulator is not built: ${SIM}`);
+}
+
 const children: ChildProcess[] = [];
 afterEach(() => {
   for (const c of children.splice(0)) c.kill();
