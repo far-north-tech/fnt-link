@@ -92,5 +92,7 @@ source's header comment): `fnt_link_sim --log-ms 100 --erase-ms 1500`.
 ```sh
 cmake -S c -B c/build-fuzz -G Ninja -DCMAKE_C_COMPILER=clang -DFNT_LINK_FUZZ=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build c/build-fuzz
-c/build-fuzz/fuzz/fuzz_device -max_total_time=60     # also fuzz_frame
+python3 c/fuzz/seeds.py c/build-fuzz/seeds          # starting inputs from the shared vectors
+mkdir -p c/build-fuzz/corpus
+c/build-fuzz/fuzz/fuzz_device -max_total_time=60 c/build-fuzz/corpus c/build-fuzz/seeds/fuzz_device   # also fuzz_frame
 ```
