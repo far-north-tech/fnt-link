@@ -77,8 +77,10 @@ static fnt_link_status_t begin(void *ctx, uint32_t size, const uint8_t *prefix, 
         return FNT_LINK_NOT_NEWER;
     }
     if (r->fail_erase) return FNT_LINK_STORAGE_ERROR;
+    /* In steps of timeout_ms / 2, so that each fnt_link_pending call sends a PENDING */
+    const uint32_t half = r->config.timeout_ms / 2u;
     for (uint32_t left = r->erase_ms; left > 0;) {
-        uint32_t step = left < 500u ? left : 500u;
+        uint32_t step = left < half ? left : half;
         if (r->sleep != NULL) {
             r->sleep(r, step);
         } else {
