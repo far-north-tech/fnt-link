@@ -22,5 +22,8 @@ Initial development version (MAJOR 0: any later release may change anything).
 - Commands `IDENTIFY`, `RESET`, `ENTER_BOOTLOADER`, and the update session: `UPDATE_BEGIN`, `UPDATE_WRITE`,
   `UPDATE_FINISH`, `UPDATE_ABORT`, `UPDATE_STATUS`, with the image's SHA-256 verified from storage.
 - Project-defined command codes `0x80`–`0xFF` and identify keys starting with `x_`.
+- Order of a device's checks on a request (`UNSUPPORTED`, then `BAD_REQUEST`, then the command's own).
+- Security considerations for devices and hosts: what the CRC and SHA-256 do and don't protect, untrusted strings on
+  both sides, rollback, and work a host with access to the link can cause.
 
 [0.1.0]: https://github.com/far-north-tech/fnt-link/tree/protocol-v0.1.0/spec
