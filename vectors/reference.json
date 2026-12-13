@@ -1,0 +1,21 @@
+{
+  "project": "example",
+  "variant": "dev",
+  "version": "1.0.0",
+  "serial": "0042-ABCD",
+  "max_packet": 64,
+  "timeout_ms": 1000,
+  "update_capacity": 64,
+  "update_header": 4,
+  "write_size": 8,
+  "erased_value": 255,
+  "project_commands": [
+    128
+  ],
+  "project_keys": [
+    [
+      "x_example",
+      "1"
+    ]
+  ]
+}

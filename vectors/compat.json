@@ -1,0 +1,52 @@
+[
+  {
+    "host": "0.1.0",
+    "device": "0.1.0",
+    "compatible": true
+  },
+  {
+    "host": "0.1.0",
+    "device": "0.1.7",
+    "compatible": true
+  },
+  {
+    "host": "0.1.3",
+    "device": "0.1.0",
+    "compatible": true
+  },
+  {
+    "host": "0.1.0",
+    "device": "0.2.0",
+    "compatible": false
+  },
+  {
+    "host": "0.2.0",
+    "device": "0.1.0",
+    "compatible": false
+  },
+  {
+    "host": "1.0.0",
+    "device": "1.9.3",
+    "compatible": true
+  },
+  {
+    "host": "1.9.3",
+    "device": "1.0.0",
+    "compatible": true
+  },
+  {
+    "host": "1.0.0",
+    "device": "2.0.0",
+    "compatible": false
+  },
+  {
+    "host": "1.0.0",
+    "device": "0.1.0",
+    "compatible": false
+  },
+  {
+    "host": "0.1.0",
+    "device": "1.0.0",
+    "compatible": false
+  }
+]
