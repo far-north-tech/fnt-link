@@ -292,6 +292,7 @@ describe("update", () => {
   });
 
   it("treats BAD_STATE after a repeat as a question for UPDATE_STATUS", async () => {
+    vi.useRealTimers(); // the SHA-256 runs off the fake clock; the lost response costs one real timeout (1.5 s)
     const d = new Device();
     await d.identify();
     // The first answer to the write at 48 is lost; the device stored it, then answers the repeat BAD_STATE
@@ -305,11 +306,7 @@ describe("update", () => {
       if (offset === 48 && count === 2) return [[Status.BAD_STATE]];
       return next === -1 ? null : (undefined as never);
     });
-    let settled = false;
-    const done = d.client.update(image).finally(() => (settled = true));
-    // The SHA-256 is computed off the fake clock: advance it in steps until the update settles
-    for (let i = 0; i < 200 && !settled; i++) await vi.advanceTimersByTimeAsync(50);
-    await done;
+    await d.client.update(image);
     expect(d.requests.some((r) => r.command === Command.UPDATE_STATUS)).toBe(true);
   });
 
