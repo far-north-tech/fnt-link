@@ -75,7 +75,8 @@ learn which version a device implements:
 
 - the frame layer (section 4);
 - the packet header layout and the CRC (section 5);
-- the `IDENTIFY` command's code, its empty request and its response encoding (section 8.1), and the `protocol` key.
+- the `IDENTIFY` command's code, that a device ignores its request payload, its response encoding (section 8.1),
+  and the `protocol` key.
 
 ### 2.4 Compatibility between host and device
 
@@ -177,7 +178,7 @@ A receiver MUST drop a body, without sending anything in reply, if:
 | 0 | `u8` | `type` | `0x01` request, `0x02` response. Other values are reserved |
 | 1 | `u8` | `command` | Command code (section 8) |
 | 2 | `u16` | `seq` | Sequence number (section 6.2) |
-| 4 | `u8` | `status` | In a response, the status code (section 7). In a request, `0x00` |
+| 4 | `u8` | `status` | In a response, the status code (section 7). In a request, senders MUST send `0x00` and devices MUST ignore it |
 | 5 | `u8` | `flags` | Reserved. Senders MUST send `0x00`; receivers MUST ignore it |
 | 6 | `u16` | `length` | Payload length in bytes |
 | 8 | `length` | `payload` | Defined by the command and status |
@@ -228,7 +229,8 @@ packet accepted.
 ### 6.2 Sequence numbers
 
 - The host gives each new request a `seq` one higher than the previous new request's, modulo 65536. The first `seq`
-  after opening the link MAY be any value.
+  after opening the link SHOULD be chosen at random, so that a response left on the link by an earlier host (or by
+  the same host before it reopened the link) is unlikely to match.
 - The device copies the request's `seq` into each response to it.
 - The host MUST ignore a response whose `seq` or `command` does not match the outstanding request. Such responses
   include stale ones that were buffered on the link before the host opened it.
@@ -242,14 +244,23 @@ packet accepted.
 - A host that has not received a response within the time above, measured from sending the request or from the last
   `PENDING`, MAY repeat the request with the same `seq` and payload, or give up. Hosts SHOULD allow for the link's
   latency and SHOULD repeat at most 3 times.
-- Every command in this version is defined so that handling a repeat gives the same final result as handling the
-  request once. A device MUST handle a repeat as a new request, except that it MAY instead send again the final
-  response it already sent for that `seq`, if it kept it.
+- A device handles a repeat exactly as a new request: it does not remember earlier requests or responses.
+- Every command in this version is defined so that a repeat never changes the device's state in a way the first
+  request did not already. The response to a repeat can differ from the first response when the first one failed and
+  changed the state: for example a repeated `UPDATE_WRITE` is answered `BAD_STATE` when the first was answered
+  `STORAGE_ERROR`, which ended the session. A host that receives an error in answer to a repeated update command
+  SHOULD send `UPDATE_STATUS` to learn the state, and MUST NOT assume the first attempt succeeded.
 
-### 6.4 Unknown requests
+### 6.4 Checking a request
 
-A device MUST answer a request whose `command` it does not support with status `UNSUPPORTED`. That includes reserved
-codes, codes defined by a later version, and commands the device implements but has turned off.
+A device MUST check an accepted request in this order, and answer the first failure:
+
+1. A `command` it does not support: `UNSUPPORTED`. That includes reserved codes, codes defined by a later version,
+   and commands the device implements but has turned off.
+2. A payload that does not have the form section 8 or 9 gives for the command: `BAD_REQUEST`. A command whose request
+   payload is "empty" is answered `BAD_REQUEST` when the payload is not empty, except `IDENTIFY`, whose payload the
+   device ignores (section 2.3).
+3. The command's own checks, in the order its section gives.
 
 ## 7. Status codes
 
@@ -271,8 +282,8 @@ codes, codes defined by a later version, and commands the device implements but 
 
 - Codes not listed are reserved.
 - A response with a status other than `OK` and `PENDING` is an error response. Its payload is empty or a message for
-  people: UTF-8 text with no C0 control characters and no DEL, at most 128 bytes. Hosts MAY show it and MUST NOT
-  parse it.
+  people: valid UTF-8 ([RFC 3629](https://www.rfc-editor.org/rfc/rfc3629)) with no C0 control characters and no DEL,
+  at most 128 bytes. Hosts MAY show it, as text (section 10), and MUST NOT parse it.
 - A `PENDING` response has an empty payload.
 - A host MUST treat a final status it does not know as a failure of the request.
 
@@ -296,7 +307,8 @@ are OPTIONAL, but a device that supports any update command MUST support all fiv
 
 ### 8.1 IDENTIFY (`0x01`)
 
-Request payload: empty. The device answers `IDENTIFY` in every state, including during an update session.
+Request payload: empty, and ignored by the device (section 6.4). The device answers `IDENTIFY` in every state,
+including during an update session.
 
 Response (`OK`) payload: a list of entries, each:
 
@@ -310,7 +322,7 @@ Response (`OK`) payload: a list of entries, each:
 Entries follow each other until the end of the payload, with nothing between or after them. Rules:
 
 - A key matches `^[a-z][a-z0-9_]{0,31}$`.
-- A value is UTF-8 with no C0 control characters and no DEL.
+- A value is valid UTF-8 (RFC 3629) with no C0 control characters and no DEL.
 - A key appears at most once. Entries may be in any order.
 - A host MUST ignore keys it does not know.
 - A host MUST treat a response that breaks any rule in this section as coming from an incompatible device.
@@ -340,8 +352,9 @@ it MUST NOT send a packet longer than the device's `max_packet`.
 
 Request payload: empty. Response (`OK`) payload: empty.
 
-After sending the `OK` response, the device MUST reset within `ACTION_DELAY_MS`, after the response has left the
-device (for USB, after the transfer that carries it has completed). The link then drops. Whatever the device starts
+After sending the `OK` response, the device SHOULD wait until the response has left the device (for USB, until
+the transfer that carries it has completed), and MUST reset within `ACTION_DELAY_MS` of sending it, whether or not it
+has left (a host that stopped reading must not keep the device from acting). The link then drops. Whatever the device starts
 next decides what happens to an installed image (section 9.6).
 
 The device MAY answer `BUSY` instead, for example while it writes to storage.
@@ -350,8 +363,8 @@ The device MAY answer `BUSY` instead, for example while it writes to storage.
 
 Request payload: empty. Response (`OK`) payload: empty.
 
-After sending the `OK` response, the device MUST start its microcontroller's built-in (ROM) bootloader within
-`ACTION_DELAY_MS`, after the response has left the device. The link then drops, and the bootloader appears in its own
+After sending the `OK` response, the device MUST start its microcontroller's built-in (ROM) bootloader, with the
+same timing as `RESET` (section 8.2). The link then drops, and the bootloader appears in its own
 way (for example as a USB DFU device).
 
 A device whose firmware is started by its own bootloader, one that must not be bypassed, MUST NOT list this command
@@ -520,7 +533,22 @@ A host MUST treat a `state` it does not know as `IDLE`.
   support it (section 8.3).
 - **The device parses bytes from an untrusted source.** A device implementation MUST bound every buffer, MUST check
   every length before using it (section 5.3), and SHOULD NOT allocate memory dynamically while parsing.
-- **Identify values are visible to whoever can read the link.** A device MUST NOT put secrets in them.
+- **Identify values are visible to whoever can read the link.** A device MUST NOT put secrets in them. `serial` is
+  a stable identifier: any host the user gives access to the port can read it, so it can tell the same device apart
+  across sessions. A device's maker should leave it out where that matters (section 8.1).
+- **A host cannot trust what a device says.** A device, or something pretending to be one, can claim any `project`,
+  `version` or capability. A host MUST NOT base a security decision on them, and MUST treat every string from the
+  device (identify values, error messages, text) as untrusted data: shown as text, never interpreted as markup or
+  code. A host's parser has the same duties as a device's: bounded buffers and lengths checked before use.
+- **Text sent to the device is untrusted too.** If a device acts on host text (section 4.3), for example a command
+  shell, that is outside this protocol and needs its own protections.
+- **Rollback is the bootloader's job.** `NOT_NEWER` keeps people from installing an older image by mistake. Only the
+  bootloader can stop someone with access to the link installing an older, validly signed image that has a known
+  flaw, for example with a version counter it keeps itself.
+- **Anyone with access to the link can make the device work.** Each `UPDATE_BEGIN` may erase storage, and flash
+  wears out after a limited number of erase cycles. Holding a session open, or cancelling an installed image with
+  `UPDATE_BEGIN` or `UPDATE_ABORT`, keeps an update from happening. These need the same access as unplugging the
+  device, but a device MAY refuse `UPDATE_BEGIN` with `BUSY` when it is sent too often.
 
 ## 11. Implementation notes (informative)
 
@@ -545,10 +573,14 @@ A host MUST treat a `state` it does not know as `IDLE`.
   product string that names the product, which browsers show in their port pickers.
 - **Opening the link.** Some USB CDC devices send nothing until the host sets DTR. A host should set DTR when it opens
   the link.
+- **Resynchronising.** The marker always starts a new frame, whatever state the receiver is in (section 4.3). So
+  a host that opens the link while the device holds part of an earlier host's frame needs nothing special: its first
+  frame is received whole.
 - **Old firmware.** A device whose firmware does not implement this protocol ignores the frames, or shows them as
   text. A host learns this when `IDENTIFY` times out.
 - **Throughput.** With one request outstanding at a time, throughput depends on round-trip time and `max_packet`.
-  Over USB full speed, about one round trip per millisecond frame is a reasonable expectation.
+  Over USB full speed, a round trip takes at least two 1 ms frames. A device that supports the update commands
+  should report a `max_packet` of 512 or more: at 64, an image of 640 KB takes about half a minute.
 
 ## 12. Examples (informative)
 
