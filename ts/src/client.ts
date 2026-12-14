@@ -112,6 +112,7 @@ export class LinkClient {
   private outstanding: Outstanding | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
+  private identifySent = false;
 
   constructor(
     private readonly transport: Transport,
@@ -146,8 +147,8 @@ export class LinkClient {
    * status; the named methods below turn error statuses into LinkError. Requests are sent one at a time.
    *
    * The first request on a newly opened link must be IDENTIFY (spec section 6.2): until then the device may take a
-   * request for a repeat of an earlier host's and answer it from memory. `identify()` does this; the named methods
-   * refuse to run before it.
+   * request for a repeat of an earlier host's and answer it from memory. Other commands are refused with LinkError
+   * "incompatible" until an IDENTIFY has been sent. Use one client for each time the link is opened.
    */
   request(command: number, payload: Uint8Array = new Uint8Array(0)): Promise<Response> {
     const run = () => this.send(command, payload);
@@ -158,6 +159,9 @@ export class LinkClient {
 
   private send(command: number, payload: Uint8Array): Promise<Response> {
     if (this.closed) return Promise.reject(new LinkError("closed", command, "the link was closed"));
+    if (command !== Command.IDENTIFY && !this.identifySent) {
+      return Promise.reject(new LinkError("incompatible", command, "send IDENTIFY first (spec section 6.2)"));
+    }
     const limit = this.info?.maxPacket ?? MIN_DEVICE_PACKET;
     const seq = this.seq;
     this.seq = (this.seq + 1) & 0xffff;
@@ -181,6 +185,7 @@ export class LinkClient {
         reject,
       };
       this.outstanding = o;
+      if (command === Command.IDENTIFY) this.identifySent = true;
       this.attempt(o);
     });
   }
