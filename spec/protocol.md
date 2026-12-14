@@ -86,7 +86,8 @@ version `H` and a device that reports version `D` are compatible when:
 - `H` and `D` have the same MAJOR, and MAJOR is at least 1; or
 - MAJOR is 0 in both, and `H` and `D` have the same MINOR.
 
-A host MUST NOT send any request other than `IDENTIFY` to a device it is not compatible with. A host MUST decide
+A host MUST NOT send any request other than `IDENTIFY` to a device it is not compatible with, and sends `IDENTIFY`
+first in any case (section 6.2). A host MUST decide
 which commands to use from the `commands` key, not from the version number.
 
 ## 3. Constants
@@ -233,6 +234,9 @@ packet accepted.
 - The host gives each new request a `seq` one higher than the previous new request's, modulo 65536. The first `seq`
   after opening the link SHOULD be chosen at random, so that a response left on the link by an earlier host (or by
   the same host before it reopened the link) is unlikely to match.
+- After opening the link, a host MUST send `IDENTIFY` as its first request. This makes the device forget the last
+  request of any earlier host (section 6.3), so that no request of the new host is taken for a repeat of one of
+  them.
 - The device copies the request's `seq` into each response to it.
 - The host MUST ignore a response whose `seq` or `command` does not match the outstanding request. Such responses
   include stale ones that were buffered on the link before the host opened it.

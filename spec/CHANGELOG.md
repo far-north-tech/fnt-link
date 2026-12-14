@@ -17,7 +17,8 @@ Initial development version (MAJOR 0: any later release may change anything).
   Lengths are checked before the CRC.
 - Exchanges: one request outstanding at a time, `PENDING` responses for long operations, timeouts and repeats of the
   same request. A device answers a repeat of its last request (other than `IDENTIFY`) with the final response it
-  already sent, without handling it again. Responses may be longer than the device's `max_packet`.
+  already sent, without handling it again. A host sends `IDENTIFY` first after opening the link, which makes the
+  device forget the last request. Responses may be longer than the device's `max_packet`.
 - Update session idle timeout, counted from the final response to the last update request.
 - Status codes `OK`, `PENDING`, `UNSUPPORTED`, `BAD_REQUEST`, `BAD_STATE`, `BUSY`, `BAD_OFFSET`, `TOO_LARGE`,
   `REJECTED`, `NOT_NEWER`, `STORAGE_ERROR`, `VERIFY_FAILED`, `INTERNAL_ERROR`.

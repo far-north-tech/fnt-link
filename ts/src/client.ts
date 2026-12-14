@@ -144,6 +144,10 @@ export class LinkClient {
   /**
    * Sends one request and waits for its final response, repeating it after timeouts. Resolves with any final
    * status; the named methods below turn error statuses into LinkError. Requests are sent one at a time.
+   *
+   * The first request on a newly opened link must be IDENTIFY (spec section 6.2): until then the device may take a
+   * request for a repeat of an earlier host's and answer it from memory. `identify()` does this; the named methods
+   * refuse to run before it.
    */
   request(command: number, payload: Uint8Array = new Uint8Array(0)): Promise<Response> {
     const run = () => this.send(command, payload);
