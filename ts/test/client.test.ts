@@ -162,9 +162,23 @@ describe("requests", () => {
     expect(await d.client.request(Command.IDENTIFY).catch((e: LinkError) => e.kind)).toBe("closed");
   });
 
+  it("refuses other commands until IDENTIFY has been sent (spec section 6.2)", async () => {
+    const d = new Device();
+    await expect(d.client.request(Command.UPDATE_STATUS)).rejects.toMatchObject({ kind: "incompatible" });
+    expect(d.requests.length).toBe(0);
+    d.handle = () => null; // sending it is enough, whatever the answer
+    const identify = d.client.request(Command.IDENTIFY).catch(() => undefined);
+    d.handle = () => [[Status.OK, new Uint8Array(12)]];
+    const status = d.client.request(Command.UPDATE_STATUS);
+    await vi.advanceTimersByTimeAsync(4000);
+    await identify;
+    expect((await status).status).toBe(Status.OK);
+    expect(d.requests[0]!.command).toBe(Command.IDENTIFY);
+  });
+
   it("keeps requests within 64 bytes before IDENTIFY, and the device's max_packet after", async () => {
     const d = new Device();
-    await expect(d.client.request(0x80, new Uint8Array(53))).rejects.toThrow(RangeError);
+    await expect(d.client.request(Command.IDENTIFY, new Uint8Array(53))).rejects.toThrow(RangeError);
     await d.identify({ ...IDENTITY, max_packet: "128" });
     d.handle = () => [[Status.OK]];
     await expect(d.client.request(0x80, new Uint8Array(116))).resolves.toBeDefined();
