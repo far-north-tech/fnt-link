@@ -58,9 +58,9 @@ fnt_link_poll(&link);                    /* at least once a second */
 
 ### Sharing the console: the transmit mixer
 
-When the link is also the firmware's log console, send both through `fnt_link_mux_t` (`fnt_link/mux.h`): frames then
-never split a log line, log lines never split a frame, frames are never dropped, and turning logging off does not turn
-frames off.
+When the link is also the firmware's log console, send both through `fnt_link_mux_t` (`fnt_link/mux.h`): log lines
+then never split a frame, a frame waits for the end of a log line that has started (but not for text that keeps
+coming without a line feed), frames are never dropped, and turning logging off does not turn frames off.
 
 ```c
 static uint8_t log_buffer[4096], frame_buffer[2 * FNT_LINK_FRAME_SIZE(FNT_LINK_MAX_RESPONSE)];

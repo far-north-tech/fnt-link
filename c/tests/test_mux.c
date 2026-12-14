@@ -82,6 +82,19 @@ static void test_basics(void) {
     drain();
     CHECK(sent_is("prompt> \x02~FF\n"));   /* the log is empty: the frame goes, mid-line */
 
+    test_case = "unterminated-log-does-not-hold-frames";
+    setup(1, true);
+    log_str("..");                 /* progress dots, no line feed: one in flight */
+    CHECK(frame_str("\x02~FF\n"));
+    for (int i = 0; i < 20; i++) {
+        log_str(".");              /* more keep coming while the frame waits */
+        fake.busy = false;
+        fnt_link_mux_sent(&mux);
+    }
+    /* The dot already queued when the frame arrived goes first, then the frame; the later dots wait */
+    CHECK(fake.length >= 7 && memcmp(fake.sent, "..\x02~FF\n", 7) == 0);
+    CHECK(fnt_link_mux_frames_sent(&mux));
+
     test_case = "frames-in-order-before-queued-log";
     setup(1000, true);
     log_str("a\n");                /* in flight */

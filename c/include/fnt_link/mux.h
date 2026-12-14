@@ -7,8 +7,10 @@
      whole (fnt_link_mux_frame returns false). Two frames of the device's largest size are enough for any conforming
      exchange (spec section 6.1).
    - Log text drops its oldest bytes when its buffer is full, and can be turned off; frames are unaffected.
-   - Frames go first, but only when no log line is half sent: a frame never splits a log line, and log text never
-     splits a frame (spec section 4.2). A log line without a line feed does not hold frames back once it has been sent.
+   - Frames go first at line boundaries, and log text never splits a frame (spec section 4.2). When a log line is half
+     sent, a frame waits for the rest of the line, but only for the log bytes that were already queued when it
+     arrived: if they hold no line feed, the frame goes after them, in the middle of the line. Text that keeps coming
+     without a line feed therefore never holds frames back.
 
    The functions may be called from tasks and interrupts if the project gives lock and unlock (for example, turning
    interrupts off and back on). send is called with the lock held and must not call the mixer. */
@@ -45,6 +47,7 @@ typedef struct {
     bool log_enabled;
     bool log_mid_line;     /* the last log byte sent was not a line feed */
     bool frame_mid;        /* a frame has been partly sent */
+    size_t log_allowance;  /* while frames wait: log bytes that may still go first to finish a half-sent line */
     uint32_t log_dropped;
     uint32_t frames_refused;
 } fnt_link_mux_t;
