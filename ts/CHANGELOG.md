@@ -12,7 +12,8 @@ Implements protocol 0.1.0.
 
 - `LinkClient`: requests one at a time with a random first sequence number, `IDENTIFY` first, timeouts and repeats,
   `PENDING`; `identify`, `reset`, `enterBootloader`, `updateStatus`, `abortUpdate`, and `update` with progress,
-  cancelling, and recovery from lost responses (including a lost answer to `UPDATE_FINISH`, checked with `UPDATE_STATUS`). `update`
-  gives up on a device that sends it back without progress, or reports an offset beyond the image.
+  cancelling, and recovery from lost responses (including a lost answer to `UPDATE_FINISH`, checked with
+  `UPDATE_STATUS`). `update` gives up on a device that sends it back without progress, or reports an offset beyond the
+  image.
 - Frame receiver and encoder, packet checks and builder, CRC-32, identify parser and compatibility check.
 - `@far-north-tech/fnt-link/web-serial`: `WebSerialLink`, `findDevices`, `waitForPort`.
