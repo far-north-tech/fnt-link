@@ -14,5 +14,9 @@ Implements protocol 0.1.0.
 - Device: request checks, `IDENTIFY` with project keys, `RESET`, `ENTER_BOOTLOADER`, project-defined commands, and the
   update session with block buffering, the SHA-256 check from storage and the idle timeout. `PENDING` responses from
   long callbacks.
+- Answers a repeat of the last request from memory (protocol section 6.3); the session idle time counts from the
+  final response.
+- Responses sized by `FNT_LINK_MAX_RESPONSE`, at least 256 bytes, so that identify and error messages fit when
+  `FNT_LINK_MAX_PACKET` is small. `fnt_link_identify_add` refuses a key that is already in the response.
 - Transmit mixer that shares one output between log text and frames.
 - Host tests under AddressSanitizer and UndefinedBehaviorSanitizer, a device simulator, and libFuzzer targets.

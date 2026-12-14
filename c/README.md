@@ -13,7 +13,8 @@ target_link_libraries(firmware PRIVATE fnt_link)
 
 | CMake variable | Default | Meaning |
 | :--- | :--- | :--- |
-| `FNT_LINK_MAX_PACKET` | 512 | Largest packet received or sent, 64 to 1024. Sets most of the RAM used |
+| `FNT_LINK_MAX_PACKET` | 512 | Largest packet received, 64 to 1024. Sets most of the RAM used |
+| `FNT_LINK_MAX_RESPONSE` | `FNT_LINK_MAX_PACKET`, at least 256 | Largest response sent, 140 to 1024. Responses are not limited by `max_packet`, and the standard identify keys and error messages need more than 64 bytes. `fnt_link_init` fails if the standard identify keys don't fit |
 | `FNT_LINK_MAX_WRITE_SIZE` | 256 | Largest storage write block |
 | `FNT_LINK_MAX_UPDATE_HEADER` | 64 | Largest `update_header` |
 | `FNT_LINK_SHA256_EXTERNAL` | `OFF` | Supply `fnt_link_sha256_*` yourself, for example with a hardware accelerator |
@@ -62,7 +63,7 @@ never split a log line, log lines never split a frame, frames are never dropped,
 frames off.
 
 ```c
-static uint8_t log_buffer[4096], frame_buffer[2 * FNT_LINK_FRAME_SIZE(FNT_LINK_MAX_PACKET)];
+static uint8_t log_buffer[4096], frame_buffer[2 * FNT_LINK_FRAME_SIZE(FNT_LINK_MAX_RESPONSE)];
 static fnt_link_mux_t mux;
 
 static void send_frame(void *ctx, const uint8_t *frame, size_t length) { fnt_link_mux_frame(&mux, frame, length); }

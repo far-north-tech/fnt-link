@@ -6,6 +6,7 @@ file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" FNT_LINK_VERSION LIMIT_COUNT 
 project(fnt_link VERSION ${FNT_LINK_VERSION} LANGUAGES C)
 
 set(FNT_LINK_MAX_PACKET 512 CACHE STRING "Largest packet the device receives or sends (64 to 1024)")
+set(FNT_LINK_MAX_RESPONSE "" CACHE STRING "Largest response sent (140 to 1024; empty: FNT_LINK_MAX_PACKET, at least 256)")
 set(FNT_LINK_MAX_WRITE_SIZE 256 CACHE STRING "Largest storage write block")
 set(FNT_LINK_MAX_UPDATE_HEADER 64 CACHE STRING "Largest update_header")
 option(FNT_LINK_SHA256_EXTERNAL "Supply fnt_link_sha256_* yourself (for example with a hardware accelerator)" OFF)
@@ -45,6 +46,7 @@ target_compile_definitions(fnt_link PUBLIC
     FNT_LINK_MAX_PACKET=${FNT_LINK_MAX_PACKET}u
     FNT_LINK_MAX_WRITE_SIZE=${FNT_LINK_MAX_WRITE_SIZE}u
     FNT_LINK_MAX_UPDATE_HEADER=${FNT_LINK_MAX_UPDATE_HEADER}u
+    $<$<BOOL:${FNT_LINK_MAX_RESPONSE}>:FNT_LINK_MAX_RESPONSE=${FNT_LINK_MAX_RESPONSE}u>
     $<$<BOOL:${FNT_LINK_SHA256_EXTERNAL}>:FNT_LINK_SHA256_EXTERNAL>
 )
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

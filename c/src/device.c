@@ -6,7 +6,7 @@
 
 #define BEGIN_FIXED 36u                 /* image_size and sha256 */
 #define WRITE_FIXED 4u                  /* offset */
-#define RESPONSE_CAPACITY (FNT_LINK_MAX_PACKET - FNT_LINK_MIN_PACKET)
+#define RESPONSE_CAPACITY (FNT_LINK_MAX_RESPONSE - FNT_LINK_MIN_PACKET)
 
 /* ------------------------------------------------------------------------------------------------------------------
    Little-endian helpers */
@@ -153,10 +153,23 @@ static bool add_entry(fnt_link_identify_writer_t *w, const char *key, const char
     return true;
 }
 
+/* Whether the entries written so far include key (section 8.1: a key appears at most once) */
+static bool has_key(const fnt_link_identify_writer_t *w, const char *key, size_t kn) {
+    for (size_t at = 0; at + 1u < w->length;) {
+        size_t n = w->buffer[at];
+        if (n == kn && at + 1u + n <= w->length && memcmp(w->buffer + at + 1, key, kn) == 0) return true;
+        at += 1u + n;
+        if (at >= w->length) break;
+        at += 1u + w->buffer[at];
+    }
+    return false;
+}
+
 bool fnt_link_identify_add(fnt_link_identify_writer_t *writer, const char *key, const char *value) {
     size_t kn = strlen(key), vn = strlen(value);
     if (kn < 2 || key[0] != 'x' || key[1] != '_' || !valid_key(key, kn)) return false;
     if (vn > 255 || !valid_text((const uint8_t *)value, vn)) return false;
+    if (has_key(writer, key, kn)) return false;
     return add_entry(writer, key, value);
 }
 
@@ -245,6 +258,7 @@ static void send(fnt_link_device_t *d, uint8_t status, size_t payload_length) {
     size_t f = n ? fnt_link_frame_encode(d->tx_packet, n, d->tx_frame, sizeof(d->tx_frame)) : 0;
     if (f > 0) d->callbacks->transmit(d->ctx, d->tx_frame, f);
     d->last_sent_ms = d->callbacks->now_ms(d->ctx);
+    d->last_frame_length = f;
 }
 
 /* Built in its own buffer: a callback may already have written part of the final response into tx_packet */
@@ -421,9 +435,6 @@ static fnt_link_status_t handle(fnt_link_device_t *d, const fnt_link_packet_t *r
                          cmd == FNT_LINK_CMD_UPDATE_FINISH || cmd == FNT_LINK_CMD_UPDATE_ABORT ||
                          cmd == FNT_LINK_CMD_UPDATE_STATUS;
     if (empty_payload && n != 0) return FNT_LINK_BAD_REQUEST;
-    if (cmd >= FNT_LINK_CMD_UPDATE_BEGIN && cmd <= FNT_LINK_CMD_UPDATE_STATUS) {
-        d->last_update_ms = d->callbacks->now_ms(d->ctx);
-    }
 
     switch (cmd) {
     case FNT_LINK_CMD_IDENTIFY: {
@@ -463,6 +474,21 @@ static void on_packet(void *ctx, const uint8_t *data, size_t length) {
     fnt_link_packet_t req;
     if (!fnt_link_packet_check(data, length, d->config->max_packet, FNT_LINK_TYPE_REQUEST, &req)) return;
 
+    /* Section 6.3: a repeat of the last request is answered with its final response again, without handling it a
+       second time. The CRC covers the command, seq and payload. IDENTIFY, which a new host sends first, is always
+       handled, and forgets the last request, so that a new host's request never matches an earlier host's. */
+    uint32_t crc = (uint32_t)data[length - 4] | (uint32_t)data[length - 3] << 8 | (uint32_t)data[length - 2] << 16 |
+                   (uint32_t)data[length - 1] << 24;
+    if (req.command == FNT_LINK_CMD_IDENTIFY) {
+        d->have_last = false;
+    } else if (d->have_last && req.command == d->last_command && req.seq == d->last_seq && crc == d->last_crc) {
+        if (d->last_frame_length > 0) d->callbacks->transmit(d->ctx, d->tx_frame, d->last_frame_length);
+        if (req.command >= FNT_LINK_CMD_UPDATE_BEGIN && req.command <= FNT_LINK_CMD_UPDATE_STATUS) {
+            d->last_update_ms = d->callbacks->now_ms(d->ctx);
+        }
+        return;
+    }
+
     d->in_request = true;
     d->request_command = req.command;
     d->request_seq = req.seq;
@@ -477,6 +503,7 @@ static void on_packet(void *ctx, const uint8_t *data, size_t length) {
         if (d->message != NULL) {   /* section 7: a message for people, checked like an identify value */
             size_t m = strlen(d->message);
             if (m > FNT_LINK_MAX_MESSAGE) m = FNT_LINK_MAX_MESSAGE;
+            if (m > RESPONSE_CAPACITY) m = RESPONSE_CAPACITY;
             while (m > 0 && !valid_text((const uint8_t *)d->message, m)) m--;   /* don't cut a character in two */
             memcpy(d->tx_packet + FNT_LINK_HEADER_SIZE, d->message, m);
             response = m;
@@ -484,6 +511,14 @@ static void on_packet(void *ctx, const uint8_t *data, size_t length) {
     }
     send(d, (uint8_t)status, response);
     d->in_request = false;
+    d->have_last = req.command != FNT_LINK_CMD_IDENTIFY;
+    d->last_command = req.command;
+    d->last_seq = req.seq;
+    d->last_crc = crc;
+    /* Section 9.2: the idle time counts from the final response, so a long erase or check does not use it up */
+    if (req.command >= FNT_LINK_CMD_UPDATE_BEGIN && req.command <= FNT_LINK_CMD_UPDATE_STATUS) {
+        d->last_update_ms = d->last_sent_ms;
+    }
 
     if (action == ACTION_RESET) d->callbacks->reset(d->ctx);
     if (action == ACTION_BOOTLOADER) d->callbacks->enter_bootloader(d->ctx);
