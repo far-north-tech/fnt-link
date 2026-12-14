@@ -18,5 +18,6 @@ Implements protocol 0.1.0.
   final response.
 - Responses sized by `FNT_LINK_MAX_RESPONSE`, at least 256 bytes, so that identify and error messages fit when
   `FNT_LINK_MAX_PACKET` is small. `fnt_link_identify_add` refuses a key that is already in the response.
-- Transmit mixer that shares one output between log text and frames.
+- Transmit mixer that shares one output between log text and frames. Text without a line feed does not hold frames
+  back.
 - Host tests under AddressSanitizer and UndefinedBehaviorSanitizer, a device simulator, and libFuzzer targets.

@@ -43,13 +43,16 @@ static void kick(fnt_link_mux_t *m) {
         fnt_link_mux_ring_t *r;
         size_t length;
         bool from_log;
-        if (m->frame_mid && m->frames.count > 0) {
+        bool frames_waiting = m->frames.count > 0;
+        if (m->frame_mid && frames_waiting) {
             r = &m->frames;   /* finish a frame that has started */
             from_log = false;
-        } else if (m->log_mid_line && m->log.count > 0) {
-            r = &m->log;      /* finish a log line that has started */
+        } else if (m->log_mid_line && m->log.count > 0 && (!frames_waiting || m->log_allowance > 0)) {
+            /* Finish a log line that has started. While frames wait, only with the log bytes that were queued when
+               they began waiting: text that keeps coming without a line feed must not hold frames back. */
+            r = &m->log;
             from_log = true;
-        } else if (m->frames.count > 0) {
+        } else if (frames_waiting) {
             r = &m->frames;
             from_log = false;
         } else if (m->log.count > 0) {
@@ -59,8 +62,9 @@ static void kick(fnt_link_mux_t *m) {
             return;
         }
         length = ring_contiguous(r);
-        if (from_log && m->frames.count > 0) {
+        if (from_log && frames_waiting) {
             /* Frames are waiting: send the log only up to the end of its current line */
+            if (length > m->log_allowance) length = m->log_allowance;
             const uint8_t *lf = memchr(r->buffer + r->start, '\n', length);
             if (lf != NULL) length = (size_t)(lf - (r->buffer + r->start)) + 1;
         }
@@ -71,8 +75,10 @@ static void kick(fnt_link_mux_t *m) {
         ring_drop(r, taken);
         if (from_log) {
             m->log_mid_line = !ends_line;
+            if (frames_waiting) m->log_allowance = ends_line ? 0 : m->log_allowance - taken;
         } else {
             m->frame_mid = !ends_line;
+            if (ends_line) m->log_mid_line = false;   /* the frame's line feed ended any half-sent log line */
         }
     }
 }
@@ -99,6 +105,7 @@ void fnt_link_mux_log(fnt_link_mux_t *mux, const uint8_t *text, size_t length) {
         if (length > free_space) {
             mux->log_dropped += (uint32_t)(length - free_space);
             ring_drop(&mux->log, length - free_space);
+            mux->log_allowance = mux->log_allowance > length - free_space ? mux->log_allowance - (length - free_space) : 0;
             /* The oldest unsent bytes are gone: the next byte sent may be mid-line, which is allowed (section 4.3) */
         }
         ring_put(&mux->log, text, length);
@@ -112,6 +119,7 @@ bool fnt_link_mux_frame(fnt_link_mux_t *mux, const uint8_t *frame, size_t length
     lock(mux);
     ok = length > 0 && length <= mux->frames.size - mux->frames.count;
     if (ok) {
+        if (mux->frames.count == 0) mux->log_allowance = mux->log.count;   /* see kick */
         ring_put(&mux->frames, frame, length);
         kick(mux);
     } else {
