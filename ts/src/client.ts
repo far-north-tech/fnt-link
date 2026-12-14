@@ -78,6 +78,9 @@ interface Outstanding {
   reject: (error: Error) => void;
 }
 
+/** Recoveries in a row, through UPDATE_STATUS, that may leave the transfer no further than it was. */
+const MAX_STALLS = 3;
+
 function u32(value: number): Uint8Array {
   const out = new Uint8Array(4);
   new DataView(out.buffer).setUint32(0, value, true);
@@ -326,6 +329,10 @@ export class LinkClient {
     try {
       const chunk = info.maxPacket - 12 - 4;
       let offset = 0;
+      // Recoveries through UPDATE_STATUS in a row that did not move past the furthest offset reached. A device that
+      // keeps sending the host back must not keep update() running forever (spec section 10: hosts don't trust it).
+      let furthest = 0;
+      let stalls = 0;
       options.onProgress?.(0, total);
       while (offset < total) {
         checkAbort();
@@ -336,6 +343,7 @@ export class LinkClient {
           if (next <= offset || next > total) {
             throw new LinkError("protocol", Command.UPDATE_WRITE, `unexpected next offset ${next}`);
           }
+          if (next > furthest) stalls = 0;
           offset = next;
         } else if (
           response.status === Status.BAD_OFFSET ||
@@ -346,23 +354,75 @@ export class LinkClient {
           if (status.state !== UpdateState.RECEIVING || status.imageSize !== total) {
             throw this.statusError(Command.UPDATE_WRITE, response);
           }
+          if (status.nextOffset > total) {
+            throw new LinkError(
+              "protocol",
+              Command.UPDATE_STATUS,
+              `unexpected next offset ${status.nextOffset}`,
+            );
+          }
+          if (status.nextOffset > furthest) {
+            stalls = 0;
+          } else if (++stalls > MAX_STALLS) {
+            throw new LinkError(
+              "protocol",
+              Command.UPDATE_WRITE,
+              `the device makes no progress at offset ${offset}`,
+            );
+          }
           offset = status.nextOffset;
         } else {
           throw this.statusError(Command.UPDATE_WRITE, response);
         }
+        furthest = Math.max(furthest, offset);
         options.onProgress?.(offset, total);
       }
       checkAbort();
-      const finish = await this.request(Command.UPDATE_FINISH);
-      if (finish.status !== Status.OK) {
-        // A repeated FINISH whose first attempt succeeded is answered OK too; anything else failed
-        throw this.statusError(Command.UPDATE_FINISH, finish);
-      }
+      await this.finishUpdate(total);
     } catch (error) {
       if (!(error instanceof LinkError && (error.kind === "closed" || error.kind === "timeout"))) {
         await this.request(Command.UPDATE_ABORT).catch(() => undefined);
       }
       throw error;
+    }
+  }
+
+  /**
+   * Sends UPDATE_FINISH. When its answer may not be the first attempt's (it timed out, or an error answered a repeat),
+   * asks UPDATE_STATUS what happened (spec section 6.3): the device may have installed the image already.
+   */
+  private async finishUpdate(total: number): Promise<void> {
+    let finish: Response;
+    try {
+      finish = await this.request(Command.UPDATE_FINISH);
+    } catch (error) {
+      if (!(error instanceof LinkError && error.kind === "timeout")) throw error;
+      if (await this.installedImage(total)) return;
+      throw error;
+    }
+    if (finish.status === Status.OK) return;
+    if (finish.attempts > 1 && (await this.installedImage(total))) return;
+    const failure = this.statusError(Command.UPDATE_FINISH, finish);
+    if (finish.attempts > 1) {
+      // The first attempt's answer was lost; the device answered the repeat with what it knows now
+      throw new LinkError(
+        "status",
+        Command.UPDATE_FINISH,
+        `${failure.message} (in answer to a repeat: the first attempt's answer, which may have said why, was lost)`,
+        finish.status,
+        ...(failure.deviceMessage !== undefined ? [failure.deviceMessage] : []),
+      );
+    }
+    throw failure;
+  }
+
+  /** Whether UPDATE_STATUS reports an installed image of this size. False if it can't be asked. */
+  private async installedImage(total: number): Promise<boolean> {
+    try {
+      const status = await this.updateStatus();
+      return status.state === UpdateState.INSTALLED && status.imageSize === total;
+    } catch {
+      return false;
     }
   }
 }

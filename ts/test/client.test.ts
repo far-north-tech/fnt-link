@@ -10,6 +10,7 @@ import {
   buildPacket,
   checkPacket,
   encodeFrame,
+  type ClientOptions,
   type Packet,
 } from "../src/index.js";
 
@@ -43,7 +44,7 @@ class Device {
   private readonly rx: FrameReceiver;
   client: LinkClient;
 
-  constructor(options: { onText?: (t: Uint8Array) => void; firstSeq?: number } = {}) {
+  constructor(options: ClientOptions = {}) {
     this.rx = new FrameReceiver({
       onPacket: (bytes) => {
         const p = checkPacket(bytes, 1024, TYPE_REQUEST)!;
@@ -329,6 +330,106 @@ describe("update", () => {
       d.client.update(image, { signal: controller.signal, onProgress: (n) => n > 0 && controller.abort() }),
     ).rejects.toMatchObject({ kind: "aborted" });
     expect(d.requests.at(-1)!.command).toBe(Command.UPDATE_ABORT);
+  });
+
+  /** A device whose update requests `answer` handles; the client times out after 100 ms. */
+  async function fastDevice(answer: (p: Packet, count: number) => [number, Uint8Array?][] | null) {
+    const d = new Device({ latencyMs: 0, retries: 3 });
+    await d.identify({ ...IDENTITY, timeout_ms: "100" });
+    d.handle = (p, count) => (p.command === Command.UPDATE_BEGIN ? [[Status.OK]] : answer(p, count));
+    return d;
+  }
+
+  function statusPayload(state: number, size: number, next: number) {
+    const out = new Uint8Array(12);
+    out[0] = state;
+    new DataView(out.buffer).setUint32(4, size, true);
+    new DataView(out.buffer).setUint32(8, next, true);
+    return out;
+  }
+
+  it("gives up on a device that keeps sending it back to the same offset", async () => {
+    vi.useRealTimers();
+    const d = await fastDevice((p) => {
+      if (p.command === Command.UPDATE_WRITE) return [[Status.BAD_OFFSET]];
+      if (p.command === Command.UPDATE_STATUS) return [[Status.OK, statusPayload(1, 300, 0)]];
+      return [[Status.OK]];
+    });
+    await expect(d.client.update(image)).rejects.toMatchObject({ kind: "protocol" });
+    expect(d.requests.filter((r) => r.command === Command.UPDATE_WRITE).length).toBeLessThanOrEqual(4);
+    expect(d.requests.at(-1)!.command).toBe(Command.UPDATE_ABORT);
+  });
+
+  it("gives up on a device that accepts data, then sends it back to the start", async () => {
+    vi.useRealTimers();
+    const d = await fastDevice((p) => {
+      if (p.command === Command.UPDATE_STATUS) return [[Status.OK, statusPayload(1, 300, 0)]];
+      if (p.command !== Command.UPDATE_WRITE) return [[Status.OK]];
+      const offset = new DataView(p.payload.buffer, p.payload.byteOffset).getUint32(0, true);
+      return offset === 0 ? [[Status.OK, u32(48)]] : [[Status.BAD_OFFSET]];
+    });
+    await expect(d.client.update(image)).rejects.toMatchObject({ kind: "protocol" });
+    expect(d.requests.filter((r) => r.command === Command.UPDATE_WRITE).length).toBeLessThanOrEqual(10);
+  });
+
+  it("rejects a next offset from UPDATE_STATUS beyond the image", async () => {
+    vi.useRealTimers();
+    const d = await fastDevice((p) => {
+      if (p.command === Command.UPDATE_WRITE) return [[Status.BAD_OFFSET]];
+      if (p.command === Command.UPDATE_STATUS) return [[Status.OK, statusPayload(1, 300, 1000)]];
+      return [[Status.OK]];
+    });
+    await expect(d.client.update(image)).rejects.toMatchObject({ kind: "protocol" });
+    expect(d.requests.some((r) => r.command === Command.UPDATE_FINISH)).toBe(false);
+  });
+
+  /** Accepts every write; FINISH is answered by `finish`, and UPDATE_STATUS reports `state` once FINISH arrived. */
+  function finishing(finish: (count: number) => [number, Uint8Array?][] | null, state: number) {
+    let finished = false;
+    return (p: Packet, count: number): [number, Uint8Array?][] | null => {
+      if (p.command === Command.UPDATE_WRITE) {
+        const offset = new DataView(p.payload.buffer, p.payload.byteOffset).getUint32(0, true);
+        return [[Status.OK, u32(offset + p.payload.length - 4)]];
+      }
+      if (p.command === Command.UPDATE_FINISH) {
+        finished = true;
+        return finish(count);
+      }
+      if (p.command === Command.UPDATE_STATUS) {
+        return [[Status.OK, finished ? statusPayload(state, 300, 300) : statusPayload(1, 300, 0)]];
+      }
+      return [[Status.OK]];
+    };
+  }
+
+  it("asks UPDATE_STATUS when every answer to FINISH is lost, and succeeds if the image is installed", async () => {
+    vi.useRealTimers();
+    const d = await fastDevice(finishing(() => null, 2));
+    await d.client.update(image);
+    expect(d.requests.at(-1)!.command).toBe(Command.UPDATE_STATUS);
+  });
+
+  it("reports the timeout when every answer to FINISH is lost and nothing is installed", async () => {
+    vi.useRealTimers();
+    const d = await fastDevice(finishing(() => null, 0));
+    await expect(d.client.update(image)).rejects.toMatchObject({
+      kind: "timeout",
+      command: Command.UPDATE_FINISH,
+    });
+  });
+
+  it("succeeds when a repeated FINISH is answered BAD_STATE but the image is installed", async () => {
+    vi.useRealTimers();
+    const d = await fastDevice(finishing((count) => (count === 1 ? null : [[Status.BAD_STATE]]), 2));
+    await d.client.update(image);
+  });
+
+  it("says when a failure answered a repeated FINISH", async () => {
+    vi.useRealTimers();
+    const d = await fastDevice(finishing((count) => (count === 1 ? null : [[Status.BAD_STATE]]), 0));
+    const error = await d.client.update(image).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "status", status: Status.BAD_STATE });
+    expect((error as Error).message).toMatch(/repeat/);
   });
 
   it("checks the image's size before sending anything", async () => {
