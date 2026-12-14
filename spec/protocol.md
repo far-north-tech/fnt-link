@@ -102,7 +102,7 @@ which commands to use from the `commands` key, not from the version number.
 | `MAX_FRAME_BODY` | 1368 | Largest base64 body: `4 × ceil(MAX_PACKET / 3)` |
 | `IDENTIFY_TIMEOUT_MS` | 500 | Time a device has to answer `IDENTIFY` |
 | `ACTION_DELAY_MS` | 1000 | Time within which a device acts on `RESET` or `ENTER_BOOTLOADER` |
-| `SESSION_IDLE_MS` | 30000 | Time a receiving update session must survive without requests |
+| `SESSION_IDLE_MS` | 30000 | Time a receiving update session must survive after the final response to the last update request |
 
 ## 4. Frame layer
 
@@ -225,6 +225,8 @@ packet accepted.
   more responses with status `PENDING`, then exactly one final response with any other status.
 - The device MUST NOT send a request's final response, or any `PENDING` response for it, more than once, except when
   the host repeats the request (section 6.3).
+- A response packet MAY be longer than the device's `max_packet`, which limits only what the device accepts, but not
+  longer than `MAX_PACKET`.
 
 ### 6.2 Sequence numbers
 
@@ -244,12 +246,21 @@ packet accepted.
 - A host that has not received a response within the time above, measured from sending the request or from the last
   `PENDING`, MAY repeat the request with the same `seq` and payload, or give up. Hosts SHOULD allow for the link's
   latency and SHOULD repeat at most 3 times.
-- A device handles a repeat exactly as a new request: it does not remember earlier requests or responses.
-- Every command in this version is defined so that a repeat never changes the device's state in a way the first
-  request did not already. The response to a repeat can differ from the first response when the first one failed and
+- A repeat can reach the device after it has finished the first attempt, and even after the host has received that
+  attempt's final response and sent its next request. So the device remembers the last request it handled, other
+  than `IDENTIFY`: its `command`, `seq` and `crc`, and the final response it sent to it. A request with the same
+  `command`, `seq` and `crc` as that one is a repeat: the device MUST NOT handle it again, and MUST send the
+  remembered final response again, unchanged. It sends no `PENDING` response for a repeat.
+- The device handles every other request as a new one. It MUST handle `IDENTIFY` as a new request every time, and
+  forget the last request when it does, so that a host that has just opened the link, which sends `IDENTIFY` first,
+  is never answered from memory. The device forgets the last request when it resets.
+- A device's memory of the last request is not reliable (it may have reset in between), so every command in this
+  version is also defined so that handling a repeat as a new request never changes the device's state in a way the
+  first request did not already. The response can then differ from the first response when the first one failed and
   changed the state: for example a repeated `UPDATE_WRITE` is answered `BAD_STATE` when the first was answered
-  `STORAGE_ERROR`, which ended the session. A host that receives an error in answer to a repeated update command
-  SHOULD send `UPDATE_STATUS` to learn the state, and MUST NOT assume the first attempt succeeded.
+  `STORAGE_ERROR`, which ended the session. A host that receives an error, or no final response, in answer to a
+  repeated update command SHOULD send `UPDATE_STATUS` to learn the state, and MUST NOT assume the first attempt
+  succeeded or failed.
 
 ### 6.4 Checking a request
 
@@ -336,7 +347,7 @@ Standard keys. "Decimal" means a value matching `^(0|[1-9][0-9]{0,9})$` that is 
 | `variant` | OPTIONAL | The build variant's id, same pattern as `project` |
 | `version` | REQUIRED | The firmware's version, a Semantic Versioning 2.0.0 version string |
 | `serial` | OPTIONAL | A string that tells this device apart from others of the same project: 1 to 64 printable ASCII characters (`0x21`–`0x7E`). It SHOULD be present unless the firmware's maker chose to leave it out |
-| `max_packet` | REQUIRED | Decimal from `MIN_DEVICE_PACKET` to `MAX_PACKET`: the largest packet the device accepts |
+| `max_packet` | REQUIRED | Decimal from `MIN_DEVICE_PACKET` to `MAX_PACKET`: the largest packet the device accepts. It does not limit the device's responses (section 6.1) |
 | `timeout_ms` | REQUIRED | Decimal from 100 to 60000: the response time of section 6.3 |
 | `commands` | REQUIRED | The command codes the device supports, as two lowercase hex digits each, in ascending order, separated by `,` with no spaces. Always includes `01`. Example: `01,02,10,11,12,13,14` |
 | `update_capacity` | With update | Decimal, at least 1: the largest image the device accepts, in bytes |
@@ -403,13 +414,14 @@ not a reset of the device.
 | `RECEIVING` | `UPDATE_FINISH` answered `OK` | `INSTALLED` |
 | `RECEIVING` | `UPDATE_FINISH` answered `VERIFY_FAILED` or `STORAGE_ERROR` | `IDLE` |
 | any | `UPDATE_ABORT` | `IDLE` |
-| `RECEIVING` | No update request for `SESSION_IDLE_MS` or longer | `IDLE` (the device MAY do this) |
+| `RECEIVING` | `SESSION_IDLE_MS` or longer since the final response to the last update request | `IDLE` (the device MAY do this) |
 
 No other request changes the state. In particular, error responses not listed here leave the state as it was.
 
 When a session leaves `RECEIVING` or `INSTALLED` for `IDLE`, the device MUST make sure the image it was receiving is
 not installed. It MAY leave the image's bytes in storage. A device MUST NOT leave `RECEIVING` for `IDLE` on its own
-sooner than `SESSION_IDLE_MS` after the last update request.
+sooner than `SESSION_IDLE_MS` after it sent the final response to the last update request (or sent that response
+again for a repeat, section 6.3). Time spent handling a request, for example erasing storage, does not count.
 
 ### 9.3 Expected offset
 
@@ -565,8 +577,9 @@ A host MUST treat a `state` it does not know as `IDLE`.
   watchdog that cannot be stopped once started will also reset the ROM bootloader, so a device that runs one cannot
   usefully support `ENTER_BOOTLOADER`.
 - **Lost frames.** A frame that is cut or corrupted on the way fails its checks and is dropped (sections 4.4, 5.3).
-  The host then times out and repeats the request, and every command gives the same result when repeated (section
-  6.3). So lost frames slow an exchange down but never change its result.
+  The host then times out and repeats the request, and the device answers the repeat with the response it already
+  sent, or, if it has forgotten the request, every command gives the same result when handled again (section 6.3). So
+  lost frames slow an exchange down but never change its result.
 - **USB IDs.** Devices that use their chip maker's default USB vendor and product IDs cannot be told apart by those
   IDs, so a host's port filters can match unrelated devices. `IDENTIFY` tells them apart: a host can send it to each
   port that matches and keep the ones that answer with the project it expects. Such devices should also have a USB

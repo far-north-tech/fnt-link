@@ -24,7 +24,16 @@ extern "C" {
 
 /* Compile-time sizes. Override with -D (the CMake options of the same names set them). */
 #ifndef FNT_LINK_MAX_PACKET
-#define FNT_LINK_MAX_PACKET 512u          /* largest packet received or sent, 64 to 1024 */
+#define FNT_LINK_MAX_PACKET 512u          /* largest packet received, 64 to 1024 */
+#endif
+#ifndef FNT_LINK_MAX_RESPONSE
+/* Largest response packet sent, 140 to 1024. Responses are not limited by max_packet (hosts accept up to 1024 bytes),
+   and IDENTIFY's standard keys and an error message with its header need more than the smallest max_packet. */
+#if FNT_LINK_MAX_PACKET > 256u
+#define FNT_LINK_MAX_RESPONSE FNT_LINK_MAX_PACKET
+#else
+#define FNT_LINK_MAX_RESPONSE 256u
+#endif
 #endif
 #ifndef FNT_LINK_MAX_WRITE_SIZE
 #define FNT_LINK_MAX_WRITE_SIZE 256u      /* largest storage write block (config.write_size) */
@@ -35,6 +44,9 @@ extern "C" {
 
 #if FNT_LINK_MAX_PACKET < 64u || FNT_LINK_MAX_PACKET > 1024u
 #error "FNT_LINK_MAX_PACKET must be 64 to 1024"
+#endif
+#if FNT_LINK_MAX_RESPONSE < 140u || FNT_LINK_MAX_RESPONSE > 1024u
+#error "FNT_LINK_MAX_RESPONSE must be 140 to 1024 (an error message of FNT_LINK_MAX_MESSAGE bytes must fit)"
 #endif
 
 /* Constants of the specification (section 3) */
@@ -85,7 +97,8 @@ typedef struct {
 } fnt_link_identify_writer_t;
 
 /* Adds one key. The key must start with "x_" and match the key rules of section 8.1, and the value follow the value
-   rules. Returns false, adding nothing, if they don't or the response has no room left. */
+   rules. Returns false, adding nothing, if they don't, the key is already in the response, or the response has no
+   room left. */
 bool fnt_link_identify_add(fnt_link_identify_writer_t *writer, const char *key, const char *value);
 
 /* Storage for the update session (section 9). All five are required when update is given. */
@@ -155,12 +168,18 @@ typedef struct fnt_link_device {
     void *ctx;
     fnt_link_frame_rx_t rx;
     uint8_t rx_buffer[FNT_LINK_DECODE_SIZE(FNT_LINK_MAX_PACKET)];
-    uint8_t tx_packet[FNT_LINK_MAX_PACKET];
-    uint8_t tx_frame[FNT_LINK_FRAME_SIZE(FNT_LINK_MAX_PACKET)];
+    uint8_t tx_packet[FNT_LINK_MAX_RESPONSE];
+    uint8_t tx_frame[FNT_LINK_FRAME_SIZE(FNT_LINK_MAX_RESPONSE)];
     /* The request being handled */
     bool in_request;
     uint8_t request_command;
     uint16_t request_seq;
+    /* The last request handled, to recognise a repeat (section 6.3), and the length of its final frame in tx_frame */
+    bool have_last;
+    uint8_t last_command;
+    uint16_t last_seq;
+    uint32_t last_crc;
+    size_t last_frame_length;
     uint32_t last_sent_ms;
     const char *message;
     /* The update session */
@@ -184,7 +203,8 @@ bool fnt_link_init(fnt_link_device_t *device, const fnt_link_config_t *config, c
 /* Hands received bytes to the device. Requests are handled, and their responses transmitted, before this returns. */
 void fnt_link_receive(fnt_link_device_t *device, const uint8_t *data, size_t length);
 
-/* Ends a receiving update session after SESSION_IDLE_MS without update requests. Call at least once a second. */
+/* Ends a receiving update session SESSION_IDLE_MS after the final response to the last update request. Call at least
+   once a second. */
 void fnt_link_poll(fnt_link_device_t *device);
 
 /* From inside a long callback: sends a PENDING response if timeout_ms / 2 has passed since the last response. */

@@ -118,6 +118,8 @@ static void test_extra(void) {
     CHECK(fnt_link_update_state(&r.device) == FNT_LINK_IDLE);
 
     test_case = "read-failure";
+    /* A new seq: the same packet again would be a repeat, answered from memory (section 6.3) */
+    n = fnt_link_packet_build(packet, sizeof(packet), 1, FNT_LINK_CMD_UPDATE_BEGIN, 12, 0, payload, 37);
     send_request(&r, packet, n);
     uint8_t write[5] = {0, 0, 0, 0, 0x5A};
     n = fnt_link_packet_build(packet, sizeof(packet), 1, FNT_LINK_CMD_UPDATE_WRITE, 10, 0, write, 5);

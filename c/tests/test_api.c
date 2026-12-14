@@ -103,6 +103,10 @@ static void test_identify_add(void) {
     size_t before = w.length;
     CHECK(!fnt_link_identify_add(&w, "x_fill", "01234567890123456789012345678901234567890"));   /* 49 bytes into 48 */
     CHECK(w.length == before);                               /* nothing written when it doesn't fit */
+    CHECK(!fnt_link_identify_add(&w, "x_a", "2"));            /* a key appears at most once (section 8.1) */
+    CHECK(!fnt_link_identify_add(&w, "x_b", ""));
+    CHECK(w.length == before);
+    CHECK(fnt_link_identify_add(&w, "x_ab", ""));             /* starts like x_a, but is another key */
 }
 
 static char *read_file(const char *path) {

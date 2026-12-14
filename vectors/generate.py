@@ -411,6 +411,19 @@ class Script:
         self.steps.append({"request": hx(req), "responses": [hx(r) for r in resps], "events": list(events)})
         return self
 
+    def repeat(self, responses=None):
+        """Sends the last request again, unchanged (section 6.3). By default the device answers with the final response
+        it sent to it, and nothing else."""
+        last = next(step for step in reversed(self.steps) if "request" in step)
+        if responses is None:
+            resps = last["responses"][-1:]
+        else:
+            req = bytes.fromhex(last["request"])
+            seq = struct.unpack_from("<H", req, 2)[0]
+            resps = [hx(packet(RESPONSE, req[1], seq, status, body)) for status, body in responses]
+        self.steps.append({"request": last["request"], "responses": resps, "events": []})
+        return self
+
     def set(self, **flags):
         self.steps.append({"set": flags})
         return self
@@ -599,6 +612,51 @@ def session_vectors():
              .finish()
              .advance(120000).poll()
              .status(INSTALLED, 20, 20))
+
+    s.append(Script("idle-after-erase", "9.2", "The idle time counts from the final response, not from the request")
+             .set(erase_ms=1500)
+             .request(CMD["UPDATE_BEGIN"], struct.pack("<I", 20) + IMAGE_SHA + IMAGE[:4],
+                      [(ST["PENDING"], b"")] * 3 + [(ST["OK"], b"")])
+             .advance(29999).poll()
+             .status(RECEIVING, 20, 0)
+             .advance(20000).poll()
+             .repeat()
+             .advance(29999).poll()
+             .status(RECEIVING, 20, 0)
+             .advance(30000).poll()
+             .status(IDLE))
+
+    r = (Script("repeats", "6.3", "A repeat of the last request is answered from memory; anything else is handled")
+         .set(erase_ms=1500)
+         .request(CMD["UPDATE_BEGIN"], struct.pack("<I", 20) + IMAGE_SHA + IMAGE[:4],
+                  [(ST["PENDING"], b"")] * 3 + [(ST["OK"], b"")])
+         .repeat()
+         .set(erase_ms=0)
+         .write(0, IMAGE[:4], next_offset=4)
+         .repeat()
+         .set(fail_write=True)
+         .write(4, IMAGE[4:8], status="STORAGE_ERROR")
+         .repeat()
+         .status(IDLE)
+         .repeat()
+         .set(fail_write=False)
+         .begin(sha=hashlib.sha256(b"other").digest())
+         .write(0, IMAGE, next_offset=20)
+         .finish("VERIFY_FAILED")
+         .repeat())
+    finish_seq = r.seq
+    # IDENTIFY makes the device forget the last request: the same FINISH again is then handled as a new request
+    s.append(r.request(CMD["IDENTIFY"], b"", [(0, REFERENCE_IDENTIFY)])
+             .repeat()
+             .request(CMD["UPDATE_FINISH"], b"", [(ST["BAD_STATE"], b"")], seq=finish_seq))
+
+    s.append(Script("same-seq-new-payload", "6.3", "A request with the last seq but another payload is a new request")
+             .begin()
+             .write(0, IMAGE[:8], next_offset=8)
+             .request(CMD["UPDATE_WRITE"], struct.pack("<I", 8) + IMAGE[8:16], [(ST["OK"], struct.pack("<I", 16))],
+                      seq=3)
+             .status(RECEIVING, 20, 16))
+    s[-1].seq = 3
 
     s.append(Script("pending", "6.3", "A slow erase sends PENDING every timeout_ms / 2, then the final response")
              .set(erase_ms=1500)

@@ -38,7 +38,7 @@ typedef struct {
     uint8_t *storage;
     fnt_link_mux_t mux;
     uint8_t log_buffer[4096];
-    uint8_t frame_buffer[2 * FNT_LINK_FRAME_SIZE(FNT_LINK_MAX_PACKET)];
+    uint8_t frame_buffer[2 * FNT_LINK_FRAME_SIZE(FNT_LINK_MAX_RESPONSE)];
     unsigned long window;
     unsigned long window_left;
     unsigned long drop_every, corrupt_every, frames;
@@ -91,7 +91,7 @@ static void output(reference_t *r, const uint8_t *frame, size_t length) {
         fprintf(stderr, "sim: dropped frame %lu\n", sim.frames);
         return;
     }
-    uint8_t copy[FNT_LINK_FRAME_SIZE(FNT_LINK_MAX_PACKET)];
+    uint8_t copy[FNT_LINK_FRAME_SIZE(FNT_LINK_MAX_RESPONSE)];
     memcpy(copy, frame, length);
     if (sim.corrupt_every > 0 && sim.frames % sim.corrupt_every == 0 && length > 4) {
         size_t i = 2 + (sim.frames % (length - 3));
