@@ -19,8 +19,8 @@ target_link_libraries(firmware PRIVATE fnt_link)
 | `FNT_LINK_MAX_UPDATE_HEADER` | 64 | Largest `update_header` |
 | `FNT_LINK_SHA256_EXTERNAL` | `OFF` | Supply `fnt_link_sha256_*` yourself, for example with a hardware accelerator |
 
-Size with the defaults, `arm-none-eabi-gcc -Os`: about 5.9 KB of code on Cortex-M7 and 6.3 KB on Cortex-M0+, the
-transmit mixer included (about 0.6 KB of that); 2.3 KB of RAM in `fnt_link_device_t`, plus the mixer's buffers if used.
+Size with the defaults, `arm-none-eabi-gcc -Os`: about 6.1 KB of code on Cortex-M7 and 6.6 KB on Cortex-M0+, the
+transmit mixer included (about 0.7 KB of that); 2.3 KB of RAM in `fnt_link_device_t`, plus the mixer's buffers if used.
 
 ## Using it
 

@@ -69,8 +69,8 @@ Each case has an id and the section of the specification it tests. Both librarie
 - No OS, HAL, `malloc` or standard I/O. Only `<stdint.h>`, `<stddef.h>`, `<stdbool.h>`, `<string.h>`.
 - All state lives in one struct the project allocates. Buffer sizes are compile-time options.
 - Not reentrant: the project calls it from one task. Bytes received in an interrupt are queued by the project.
-- Target size: under 6 KB of code (SHA-256 included). Measured at 0.1.0 with `-Os`: 5.9 KB on Cortex-M7 and 6.3 KB
-  on Cortex-M0+, the optional transmit mixer's 0.6 KB included, and 2.3 KB of RAM at `FNT_LINK_MAX_PACKET` 512.
+- Target size: under 6 KB of code (SHA-256 included). Measured at 0.1.0 with `-Os`: 6.1 KB on Cortex-M7 and 6.6 KB
+  on Cortex-M0+, the optional transmit mixer's 0.7 KB included, and 2.3 KB of RAM at `FNT_LINK_MAX_PACKET` 512.
   CI reports both on every build.
 
 ### 4.2 Modules
