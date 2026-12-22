@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Host side of the fnt-link protocol: identify, reset and update a device's firmware over its serial console",
   "license": "MIT",
+  "author": "Far North Technologies Limited",
   "type": "module",
   "repository": {
     "type": "git",
