@@ -16,10 +16,14 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
 jobs:
   spec:
     name: Vectors and versions
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Vectors are up to date
@@ -33,6 +37,7 @@ jobs:
     name: Versions bumped
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,28 +47,28 @@ jobs:
   c:
     name: C library (${{ matrix.compiler }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         compiler: [gcc, clang]
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-      - run: cmake -S c -B c/build -G Ninja -DCMAKE_C_COMPILER=${{ matrix.compiler }}
+      - run: cmake -S c -B c/build -DCMAKE_C_COMPILER=${{ matrix.compiler }}
       - run: cmake --build c/build
       - run: ctest --test-dir c/build --output-on-failure
       - name: Smallest packet size
         run: |
-          cmake -S c -B c/build64 -G Ninja -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DFNT_LINK_MAX_PACKET=64
+          cmake -S c -B c/build64 -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DFNT_LINK_MAX_PACKET=64
           cmake --build c/build64 && ctest --test-dir c/build64 --output-on-failure
 
   c-coverage:
     name: C branch coverage
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-      - run: cmake -S c -B c/build -G Ninja -DFNT_LINK_COVERAGE=ON -DFNT_LINK_SANITIZE=OFF
+      - run: cmake -S c -B c/build -DFNT_LINK_COVERAGE=ON -DFNT_LINK_SANITIZE=OFF
       - run: cmake --build c/build && ctest --test-dir c/build
       - name: Report
         working-directory: c/build/CMakeFiles/fnt_link.dir/src
@@ -82,9 +87,28 @@ jobs:
   c-size:
     name: C size on Cortex-M
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi
+      # The compiler's packages are about 600 MB. The cache is per runner image, as they depend on its libraries.
+      - name: Runner image
+        id: image
+        run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: arm-gcc
+        with:
+          path: ~/arm-gcc-debs
+          key: arm-gcc-debs-${{ steps.image.outputs.os }}-${{ runner.arch }}-1
+      - name: Download the Arm compiler
+        if: steps.arm-gcc.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get clean
+          sudo apt-get install -y -q --download-only gcc-arm-none-eabi
+          mkdir -p ~/arm-gcc-debs
+          cp /var/cache/apt/archives/*.deb ~/arm-gcc-debs/
+      - name: Install the Arm compiler
+        run: sudo apt-get install -y -q --no-download ~/arm-gcc-debs/*.deb
       - name: Build and report
         run: |
           {
@@ -105,23 +129,36 @@ jobs:
   fuzz:
     name: Fuzzing (60 s per target, seeded from the vectors)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
       - run: >
-          cmake -S c -B c/build -G Ninja -DCMAKE_C_COMPILER=clang -DFNT_LINK_FUZZ=ON
+          cmake -S c -B c/build -DCMAKE_C_COMPILER=clang -DFNT_LINK_FUZZ=ON
           -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - run: cmake --build c/build
       - run: python3 c/fuzz/seeds.py seeds
-      - run: |
+      - name: Fuzz both targets at the same time
+        run: |
+          pids=()
           for target in fuzz_frame fuzz_device; do
             mkdir -p "corpus/$target"
-            "c/build/fuzz/$target" -max_total_time=60 -max_len=4096 "corpus/$target" "seeds/$target"
+            "c/build/fuzz/$target" -max_total_time=60 -max_len=4096 "corpus/$target" "seeds/$target" \
+              > "$target.log" 2>&1 &
+            pids+=($!)
           done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          for target in fuzz_frame fuzz_device; do
+            echo "::group::$target"
+            cat "$target.log"
+            echo "::endgroup::"
+          done
+          exit $failed
 
   ts:
     name: TypeScript package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: ts
@@ -145,6 +182,7 @@ jobs:
   interop:
     name: Interoperability (TypeScript client, C simulator)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -152,8 +190,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: ts/package-lock.json
-      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-      - run: cmake -S c -B c/build -G Ninja && cmake --build c/build --target fnt_link_sim
+      - run: cmake -S c -B c/build && cmake --build c/build --target fnt_link_sim
       - run: npm ci
         working-directory: ts
       - run: npx vitest run test/interop.test.ts
@@ -169,6 +206,7 @@ jobs:
     if: github.event_name == 'push'
     needs: [spec, c, c-coverage, c-size, fuzz, ts, interop]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     env:
