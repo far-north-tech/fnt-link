@@ -90,6 +90,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # Ubuntu's Azure mirror, the runners' default, is at times too slow to finish the download: use the others
+      - run: sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
       # Without the recommended packages, which add the C++ library (about 500 MB)
       - run: >
           sudo apt-get update -q &&
