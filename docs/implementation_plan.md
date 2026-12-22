@@ -219,9 +219,9 @@ implementations agree beyond what the vectors cover. CI builds the simulator fir
 | `interop` | Build `fnt_link_sim`, run the interoperability suite |
 | `version` | A pull request that changes `spec/protocol.md`, the C library's interface or sources, or the TS package's sources bumps that part's version and adds its changelog section. A version that has not been released (no tag) may still be amended (`.github/scripts/versions.sh`) |
 
-On merge to `main`, a workflow tags each part whose version changed: `protocol-v…`, `c-v…`, `ts-v…`. Publishing the TS
-package to npm waits on [#1](https://github.com/far-north-tech/fnt-link/issues/1) (npm account). Until then
-consumers can use the packed tarball attached to the release.
+On merge to `main`, a workflow tags each part whose version changed: `protocol-v…`, `c-v…`, `ts-v…`. It then
+publishes the TS package to npm as a trusted publisher (no stored token), with provenance. The packed tarball is also
+attached to the GitHub release.
 
 ## 8. Order of work
 

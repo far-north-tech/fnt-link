@@ -1,7 +1,7 @@
 # Checks the specification's vectors and versions, the C library (GCC and Clang, sanitizers, fuzzing, Arm size) and
 # the TypeScript package (format, types, tests against the C simulator), on pull requests and pushes to main. Pull
 # requests that change a part must bump its version (.github/scripts/versions.sh); each new version on main is tagged
-# and released.
+# and released, and the TypeScript package is published to npm.
 name: CI
 
 on:
@@ -176,8 +176,8 @@ jobs:
           FNT_LINK_REQUIRE_SIM: "1"
 
   # Tags each part's version that lands on main (protocol-v…, c-v…, ts-v…) once every check passes, and publishes a
-  # GitHub release with its changelog section. The TypeScript release carries the packed package until it is published
-  # to npm (#1). Steps that already happened are skipped.
+  # GitHub release with its changelog section. The TypeScript release carries the packed package. Steps that already
+  # happened are skipped.
   release:
     name: Tag and release new versions
     if: github.event_name == 'push'
@@ -218,3 +218,34 @@ jobs:
                 "${assets[@]}"
             fi
           done
+
+  # Publishes the TypeScript package that the ts job packed, unless npm already has its version. npm accepts this
+  # workflow as a trusted publisher (package settings on npmjs.com, by this file's name), so there is no token, and it
+  # adds a provenance statement.
+  npm:
+    name: Publish to npm
+    if: github.event_name == 'push'
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v7
+        with:
+          name: ts-package
+          path: package
+      - name: Publish
+        run: |
+          version=$(.github/scripts/versions.sh current ts)
+          if [[ $(npm view "@far-north-tech/fnt-link@$version" version 2> /dev/null) == "$version" ]]; then
+            echo "$version is already on npm."
+            exit 0
+          fi
+          npm publish "./package/far-north-tech-fnt-link-$version.tgz" --access public
