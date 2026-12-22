@@ -4,6 +4,14 @@ Versions of `@far-north-tech/fnt-link` follow [Semantic Versioning 2.0.0](https:
 applied to its exported interface. Each version states the protocol version it implements. A version is released when
 it is merged into `main` and tagged `ts-v<version>`.
 
+## [0.1.1] - 2026-12-22
+
+Implements protocol 0.1.0. No changes to the code.
+
+### Changed
+
+- The license and the package's `author` name Far North Technologies Limited.
+
 ## [0.1.0] - 2026-12-13
 
 Implements protocol 0.1.0.
