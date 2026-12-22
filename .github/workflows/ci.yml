@@ -90,25 +90,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      # The compiler's packages are about 600 MB. The cache is per runner image, as they depend on its libraries.
-      - name: Runner image
-        id: image
-        run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: arm-gcc
-        with:
-          path: ~/arm-gcc-debs
-          key: arm-gcc-debs-${{ steps.image.outputs.os }}-${{ runner.arch }}-1
-      - name: Download the Arm compiler
-        if: steps.arm-gcc.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update -q
-          sudo apt-get clean
-          sudo apt-get install -y -q --download-only gcc-arm-none-eabi
-          mkdir -p ~/arm-gcc-debs
-          cp /var/cache/apt/archives/*.deb ~/arm-gcc-debs/
-      - name: Install the Arm compiler
-        run: sudo apt-get install -y -q --no-download ~/arm-gcc-debs/*.deb
+      # Without the recommended packages, which add the C++ library (about 500 MB)
+      - run: >
+          sudo apt-get update -q &&
+          sudo apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-dev
       - name: Build and report
         run: |
           {
@@ -127,9 +112,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   fuzz:
-    name: Fuzzing (60 s per target, seeded from the vectors)
+    name: Fuzzing (${{ matrix.target }}, 60 s, seeded from the vectors)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [fuzz_frame, fuzz_device]
     steps:
       - uses: actions/checkout@v7
       - run: >
@@ -137,23 +126,11 @@ jobs:
           -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - run: cmake --build c/build
       - run: python3 c/fuzz/seeds.py seeds
-      - name: Fuzz both targets at the same time
-        run: |
-          pids=()
-          for target in fuzz_frame fuzz_device; do
-            mkdir -p "corpus/$target"
-            "c/build/fuzz/$target" -max_total_time=60 -max_len=4096 "corpus/$target" "seeds/$target" \
-              > "$target.log" 2>&1 &
-            pids+=($!)
-          done
-          failed=0
-          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-          for target in fuzz_frame fuzz_device; do
-            echo "::group::$target"
-            cat "$target.log"
-            echo "::endgroup::"
-          done
-          exit $failed
+      - run: |
+          mkdir -p corpus
+          "c/build/fuzz/$TARGET" -max_total_time=60 -max_len=4096 corpus "seeds/$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
 
   ts:
     name: TypeScript package
